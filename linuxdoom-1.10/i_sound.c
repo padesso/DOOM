@@ -111,6 +111,9 @@ int 		lengths[NUMSFX];
 // The actual output device.
 #ifdef USE_SDL2
 static SDL_AudioDeviceID device;
+enum { RATE_RATIO = MUSIC_RATE / SAMPLERATE, OUTPUT_FRAMES = SAMPLECOUNT * RATE_RATIO };
+_Static_assert(MUSIC_RATE % SAMPLERATE == 0, "Expected integer SFX rate ratio");
+static float previous[2];
 #else
 int audio_fd;
 #endif
@@ -431,7 +434,7 @@ void I_SetSfxVolume(int volume)
   snd_SfxVolume = volume;
 }
 
-// MUSIC API - dummy. Some code from DOS version.
+#ifndef USE_SDL2
 void I_SetMusicVolume(int volume)
 {
   // Internal state variable.
@@ -439,6 +442,7 @@ void I_SetMusicVolume(int volume)
   // Now set volume on output device.
   // Whatever( snd_MusciVolume );
 }
+#endif
 
 
 //
@@ -679,12 +683,26 @@ I_SubmitSound(void)
   if (!device)
       return;
   // Refill up to two blocks per call, including after slow frames (-dup 2).
-  const Uint32 block = SAMPLECOUNT * BUFMUL;
+  float output[OUTPUT_FRAMES * 2];
+  const Uint32 block = sizeof(output);
   Uint32 queued = SDL_GetQueuedAudioSize(device);
   for (; queued < 2 * block; queued += block)
   {
       I_UpdateSound();
-      if (SDL_QueueAudio(device, mixbuffer, block) < 0)
+      // Interpolate the original 11025 Hz effects to the synth rate.
+      for (int i = 0; i < SAMPLECOUNT; ++i)
+          for (int ch = 0; ch < 2; ++ch)
+          {
+              float sample = mixbuffer[2*i + ch] / 32768.0f;
+              float step = (sample - previous[ch]) / RATE_RATIO;
+              for (int j = 0; j < RATE_RATIO; ++j)
+                  output[2*(i*RATE_RATIO + j) + ch] = previous[ch] + (j+1)*step;
+              previous[ch] = sample;
+          }
+      I_MixMusic(output, OUTPUT_FRAMES);
+      for (int i = 0; i < OUTPUT_FRAMES * 2; ++i)
+          output[i] = SDL_clamp(output[i], -1.0f, 1.0f);
+      if (SDL_QueueAudio(device, output, block) < 0)
           I_Error("SDL audio queue: %s", SDL_GetError());
   }
 #else
@@ -794,14 +812,18 @@ I_InitSound()
     
 #ifdef USE_SDL2
   SDL_AudioSpec spec = {0};
-  spec.freq = SAMPLERATE;
-  spec.format = AUDIO_S16SYS;
+  spec.freq = MUSIC_RATE;
+  spec.format = AUDIO_F32SYS;
   spec.channels = 2;
-  spec.samples = SAMPLECOUNT / 2;
+  spec.samples = OUTPUT_FRAMES / 2;
+  previous[0] = previous[1] = 0;
   if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0)
       device = SDL_OpenAudioDevice(NULL, 0, &spec, NULL, 0);
   if (device)
+  {
+      I_InitMusic();
       SDL_PauseAudioDevice(device, 0);
+  }
   else
       fprintf(stderr, "SDL audio disabled: %s\n", SDL_GetError());
 #else
@@ -870,6 +892,7 @@ I_InitSound()
 
 
 //
+#ifndef USE_SDL2
 // MUSIC API.
 // Still no music done.
 // Remains. Dummies.
@@ -914,7 +937,7 @@ void I_UnRegisterSong(int handle)
   handle = 0;
 }
 
-int I_RegisterSong(void* data)
+int I_RegisterSong(const void *data, int length)
 {
   // UNUSED.
   data = NULL;
@@ -929,6 +952,7 @@ int I_QrySongPlaying(int handle)
   handle = 0;
   return looping || musicdies > gametic;
 }
+#endif
 
 
 
