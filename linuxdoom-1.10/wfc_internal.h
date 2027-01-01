@@ -83,7 +83,9 @@ typedef struct
     unsigned seed, targetSeed;
     phase_t phase;
     boolean occupied, valid, paused, blocked;
-    int active;
+    int active, position, step;
+    unsigned nonce;
+    boolean replay;
     double progress;
 } room_t;
 typedef struct
@@ -95,13 +97,16 @@ typedef struct
     int owner[2 * CAP + 3];
     double width, jitter;
     int solidMax, openMin, connectedMin, featureMax, variation, contrast, retries, budget;
-    boolean trace;
+    boolean trace, retain, discard;
+    int up, down, end, speed, selected, view;
+    boolean diagnostics;
     unsigned support[1 << ROLES];
     boolean euclidean, dark;
 } lab_t;
 extern lab_t *lab;
 boolean WFC_Apply(room_t *r);
 boolean WFC_Animate(room_t *r, double progress);
+void WFC_Configure(void);
 void WFC_Rules(void);
 architecture_t WFC_State(theme_t *t, role_t role);
 boolean WFC_Grid(room_t *r);

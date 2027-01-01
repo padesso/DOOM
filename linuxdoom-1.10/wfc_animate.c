@@ -31,6 +31,29 @@ static boolean moves(cell_t *c)
 boolean WFC_Apply(room_t *r)
 {
     mobj_t *mo = players[consoleplayer].mo;
+    // Do not let a closing wall seal the player in a bay. Require a
+    // conservative clear route across to the fixed central aisle. All
+    // intermediate floors are in [-8,16], including the retracting walls.
+    int depth = (r->index ? mo->y : -mo->y) / FRACUNIT - 320;
+    if (depth >= 0 && depth < 1280)
+    {
+        int col = (mo->x / FRACUNIT + 640) / 32;
+        if (col < 0 || col >= GRID)
+            return false;
+        for (;;)
+        {
+            tile_t *tile = &r->tiles[depth / 32 * GRID + col];
+            for (int k = 0; k < tile->count; k++)
+            {
+                architecture_t a = r->cells[tile->ids[k]].next;
+                if (a.ceiling < 72 * FRACUNIT || a.floor > 16 * FRACUNIT)
+                    return false;
+            }
+            if (col == GRID / 2)
+                break;
+            col += col < GRID / 2 ? 1 : -1;
+        }
+    }
     // Conservative swept footprint. Keep every overlapping and neighboring
     // sector stationary, including at shared vertices and on rollback.
     for (int i = 0; i < lab->count; i++)

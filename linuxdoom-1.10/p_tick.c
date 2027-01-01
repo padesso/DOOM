@@ -29,6 +29,7 @@ rcsid[] = "$Id: p_tick.c,v 1.4 1997/02/03 16:47:55 b1 Exp $";
 #include "p_local.h"
 
 #include "doomstat.h"
+#include "wfc.h"
 
 
 int	leveltime;
@@ -150,6 +151,7 @@ void P_Ticker (void)
 	    P_PlayerThink (&players[i]);
 			
     P_RunThinkers ();
+    WFC_Tick();
     P_UpdateSpecials ();
     P_RespawnSpecials ();
 

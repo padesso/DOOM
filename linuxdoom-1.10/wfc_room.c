@@ -1,0 +1,164 @@
+// One integral clock per room. The product of both durations is a common
+// denominator, so equal forward/backward intervals cancel without drift.
+#include "wfc_internal.h"
+#include "m_argv.h"
+#include "i_system.h"
+
+static double option(char *key, double value, double minimum, double maximum)
+{
+    int i = M_CheckParm(key);
+    if (!i)
+        return value;
+    if (i + 1 >= myargc)
+        I_Error("%s requires a number", key);
+    char *end;
+    double x = strtod(myargv[i + 1], &end);
+    if (*end || end == myargv[i + 1] || !isfinite(x) || x < minimum || x > maximum)
+        I_Error("%s must be between %g and %g", key, minimum, maximum);
+    return x;
+}
+
+void WFC_Configure(void)
+{
+    lab->up = lround(TICRATE * option("-buildtime", 8, .5, 120));
+    lab->down = lround(TICRATE * option("-restoretime", 8, .5, 120));
+    lab->end = lab->up * lab->down * 4;
+    lab->speed = 4;
+    lab->width = option("-band", .2, .02, 2);
+    lab->jitter = option("-jitter", 0, 0, .5);
+    lab->euclidean = M_CheckParm("-euclidean") != 0;
+    lab->retain = M_CheckParm("-retain") != 0;
+    lab->discard = M_CheckParm("-discard") != 0;
+    lab->trace = M_CheckParm("-wfclog") != 0;
+    lab->diagnostics = M_CheckParm("-diagnostics") != 0;
+    lab->budget = option("-decisions", lab->budget, 1, 64);
+    lab->retries = option("-attempts", lab->retries, 1, 32);
+    lab->solidMax = option("-solidmax", lab->solidMax, 0, 100);
+    lab->openMin = option("-openmin", lab->openMin, 0, 100);
+    lab->connectedMin = option("-connected", lab->connectedMin, 0, 100);
+    lab->featureMax = option("-features", lab->featureMax, 0, 100);
+    lab->variation = option("-variation", lab->variation, 0, 128);
+    lab->contrast = option("-contrast", lab->contrast, 0, 32);
+    for (int j = 0; j < 2; j++)
+    {
+        room_t *r = &lab->rooms[j];
+        r->occupied = players[consoleplayer].mo->y * (j ? 1 : -1) > 320 * FRACUNIT;
+        r->nonce = option("-wfcseed", 0, 0, UINT32_MAX);
+        r->selection = option("-theme", -1, -1, PROFILES - 1);
+    }
+}
+
+static void release(room_t *r)
+{
+    if (r->valid)
+    {
+        r->phase = RECONSTRUCTING;
+        return;
+    }
+    for (int i = 0; i < lab->count; i++)
+        r->cells[i].original = r->cells[i].current;
+    r->phase = RELEASED;
+    r->targetSeed = r->seed * 1664525u + 1013904223u + r->index + r->nonce++;
+    r->nextProfile = r->selection >= 0 ? r->selection
+                     : lab->retain     ? r->profile
+                                       : (r->profile + 1) % PROFILES;
+}
+
+static void occupancy(room_t *r)
+{
+    mobj_t *mo = players[consoleplayer].mo;
+    int id = lab->owner[mo->subsector->sector - sectors] - 1;
+    fixed_t depth = (r->index ? mo->y : -mo->y) - 320 * FRACUNIT;
+    // Only an approach sector can release a room. The eight-unit deadband
+    // lies within a permanent threshold, narrower than one player radius.
+    if (r->occupied && id == 2 * lab->count + r->index && depth <= -8 * FRACUNIT)
+    {
+        r->occupied = false;
+        if (r->phase == STABLE || r->phase == RESTORING)
+            release(r);
+    }
+    else if (!r->occupied && id / lab->count == r->index && depth >= 8 * FRACUNIT)
+    {
+        r->occupied = true;
+        if (r->phase == RECONSTRUCTING)
+            r->phase = RESTORING;
+        else if (r->phase == RELEASED || r->phase == SOLVING || r->phase == VALIDATING)
+        {
+            r->phase = STABLE;
+            r->valid = false;
+        }
+    }
+}
+
+static void advance(room_t *r, int direction)
+{
+    int next = r->position + lab->speed * (direction > 0 ? lab->down : -lab->up);
+    if (next > lab->end)
+        next = lab->end;
+    if (next < 0)
+        next = 0;
+    if (!WFC_Animate(r, (double)next / lab->end))
+        return;
+    r->position = next;
+    if (next == 0)
+    {
+        r->phase = r->replay ? RECONSTRUCTING : STABLE;
+        r->valid = r->replay || !lab->discard;
+        r->replay = false;
+    }
+    else if (next == lab->end)
+    {
+        for (int i = 0; i < lab->count; i++)
+            r->cells[i].original = r->cells[i].current;
+        r->seed = r->targetSeed;
+        r->profile = r->nextProfile;
+        r->phase = COMMITTED;
+        r->valid = false;
+        r->replay = false;
+    }
+}
+
+void WFC_Tick(void)
+{
+    if (!lab)
+        return;
+    for (int j = 0; j < 2; j++)
+    {
+        room_t *r = &lab->rooms[j];
+        if (r->phase == COMMITTED)
+        {
+            r->position = 0;
+            r->progress = 0;
+            r->phase = STABLE;
+            for (int i = 0; i < lab->count; i++)
+                r->cells[i].progress = 0;
+        }
+        occupancy(r);
+        if (r->step && r->valid)
+        {
+            advance(r, r->step);
+            r->step = 0;
+            continue;
+        }
+        if (r->paused)
+            continue;
+        switch (r->phase)
+        {
+        case RELEASED:
+            WFC_Begin(r);
+            break;
+        case SOLVING:
+        case VALIDATING:
+            WFC_Solve(r);
+            break;
+        case RECONSTRUCTING:
+            advance(r, 1);
+            break;
+        case RESTORING:
+            advance(r, -1);
+            break;
+        default:
+            break;
+        }
+    }
+}

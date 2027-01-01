@@ -214,6 +214,117 @@ static void solverTests(room_t *r)
     r->phase = STABLE;
 }
 
+static int ticks;
+static void tick(void)
+{
+    P_Ticker();
+    ticks++;
+    assert(players->health == 100 && players->mo->z == 0);
+}
+static void walkTo(int y)
+{
+    mobj_t *mo = players->mo;
+    while (mo->y != y * FRACUNIT)
+    {
+        int delta = y * FRACUNIT - mo->y;
+        int dy = fmax(-8 * FRACUNIT, fmin(8 * FRACUNIT, delta));
+        assert(P_TryMove(mo, 0, mo->y + dy));
+        tick();
+    }
+}
+static void interaction(void)
+{
+    room_t *r = lab->rooms;
+    unsigned before = physical(r);
+    walkTo(-316);
+    assert(r->occupied && r->phase == STABLE);
+    walkTo(-312);
+    assert(!r->occupied && r->phase == SOLVING);
+    walkTo(-328);
+    assert(r->occupied && r->phase == STABLE && !r->valid);
+    walkTo(-280);
+    for (int i = 0; i < 200 && !r->valid; i++)
+        tick();
+    assert(r->valid);
+    unsigned target = solution(r);
+    for (int i = 0; i < 100; i++)
+        tick();
+    walkTo(-336);
+    assert(r->phase == RESTORING);
+    for (int i = 0; i < 25; i++)
+        tick();
+    walkTo(-280);
+    assert(r->phase == RECONSTRUCTING && solution(r) == target);
+    walkTo(-360);
+    for (int i = 0; i < 280; i++)
+        tick();
+    assert(r->phase == STABLE && physical(r) == before && r->valid && solution(r) == target);
+}
+static unsigned randomState = 12345;
+static unsigned randomTest(void)
+{
+    randomState = randomState * 1103515245u + 12345u;
+    return randomState >> 8;
+}
+static void cycles(int count, unsigned initial)
+{
+    int start = ticks;
+    clock_t cpu = clock(), rendered = elapsed;
+    double ms = 0;
+    int retries = 0;
+    for (int cycle = 0; cycle < count; cycle++)
+    {
+        int j = cycle % 2, sign = j ? 1 : -1;
+        room_t *r = lab->rooms + j;
+        walkTo(sign * 480);
+        assert(r->occupied);
+        walkTo(sign * 256);
+        for (int i = 0; i < 600 && !r->valid; i++)
+            tick();
+        assert(r->valid);
+        ms += r->solver.ms;
+        retries += r->solver.attempts - 1;
+        unsigned target = solution(r);
+        int turns = 1 + randomTest() % 4;
+        for (int rev = 0; rev < turns; rev++)
+        {
+            int stop = 30 + randomTest() % 210;
+            while (r->position < stop * lab->down * 4)
+                tick();
+            walkTo(sign * 336);
+            int wait = randomTest() % 70;
+            while (wait--)
+                tick();
+            walkTo(sign * 256);
+            assert(r->valid && solution(r) == target);
+        }
+        for (int i = 0; i < 300 && r->phase != COMMITTED; i++)
+        {
+            tick();
+            if ((cycle < 4 && i % 7 == 0) || i == 70)
+                assert(!render(players, -1));
+        }
+        assert(r->phase == COMMITTED && physical(r) == target);
+        assert(topology() == initial);
+        for (int i = 2 * lab->count; i < numsectors; i++)
+        {
+            cell_t *c = &lab->cells[i];
+            sector_t *s = c->sector;
+            assert(s->floorheight == 0 && s->ceilingheight == 128 * FRACUNIT &&
+                   s->lightlevel == 192 && s->floorpic == c->original.flat &&
+                   s->ceilingpic == c->original.lid);
+        }
+        for (int i = 0; i < 5; i++)
+            tick();
+        assert(r->phase == STABLE && !r->occupied);
+    }
+    double sim = 1000. * (clock() - cpu - (elapsed - rendered)) / CLOCKS_PER_SEC;
+    printf("STRESS %d cycles %d ticks %.3f us/tick %.3f ms/solve retries %d %zu bytes %.3f ms "
+           "render CPU total\n",
+           count, ticks - start, 1000 * sim / (ticks - start), ms / count, retries, sizeof(*lab),
+           1000. * elapsed / CLOCKS_PER_SEC);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc >= 3);
@@ -228,7 +339,11 @@ int main(int argc, char **argv)
     mechanical(&lab->rooms[1]);
     wave(&lab->rooms[1]);
     if (lab->count <= 128)
+    {
         solverTests(lab->rooms + 1);
+        interaction();
+        cycles(M_CheckParm("-stress") ? 1000 : 10, initial);
+    }
     else
     {
         solve(lab->rooms + 1);

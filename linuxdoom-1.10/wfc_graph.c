@@ -218,6 +218,7 @@ void WFC_Load(int map)
     WFC_Rules();
     lab->width = .20;
     lab->dark = true;
+    WFC_Configure();
 }
 
 // Multi-source Dijkstra over the complete substrate, including closed cells.
