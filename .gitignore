@@ -4,3 +4,9 @@
 doomsav*.dsg
 doom*.pcx
 debug*.txt
+
+/.venv/
+/.doomlab/
+/generated/
+__pycache__/
+*.egg-info/

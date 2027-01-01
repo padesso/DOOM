@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width">
+<title>001 · DOOM Architecture Laboratory</title>
+<style>
+*{box-sizing:border-box}body{background:#10151b;color:#eef2f5;margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,sans-serif}
+main{max-width:1450px;margin:auto;padding:36px 4vw 80px}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #35414b;padding-bottom:20px}small,th,button,select{font:600 12px/1.5 ui-monospace,monospace;letter-spacing:.05em}
+small,a{color:#67daca}h1{font-size:clamp(28px,4vw,56px);line-height:1.07;letter-spacing:-.04em;margin:32px 0 18px}h2{letter-spacing:-.025em;font-size:25px;margin:28px 0 12px}h3{font-size:16px}
+nav{justify-content:flex-start;margin:18px 0}button,select{border:1px solid #485865;color:#e2e7e9;background:#17202a;padding:8px 13px;border-radius:6px;cursor:pointer}button.on,button:hover{background:#67daca;color:#10151b}
+.grid{display:grid;grid-template-columns:1.45fr 1fr;gap:28px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+img{width:100%;display:block;border-radius:6px}#atlas{max-height:780px;object-fit:contain}#shot{image-rendering:pixelated}
+.panel{background:#18212a;border:1px solid #303d47;padding:20px;border-radius:10px}
+table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}td,th{padding:9px;border-bottom:1px solid #35414b;white-space:nowrap}th,p{color:#aab8c5}th{text-transform:uppercase}td:first-child{color:#67daca}tbody tr:hover{background:#22313e}.scroll{overflow:auto}b{color:#ffbb75}
+.bar{display:block;background:#67daca;height:4px;margin:3px 0 9px}.actual .bar{background:#ffbb75}.metric{display:flex;justify-content:space-between;font:13px ui-monospace,monospace}
+@media(max-width:850px){.grid,.pair{grid-template-columns:1fr}main{padding:22px}.panel{padding:12px}}
+</style>
+<main>
+<header><small>DOOM &nbsp; / &nbsp; ARCHITECTURE LABORATORY</small><small>EXPERIMENT &nbsp; 001</small></header>
+<h1>Procedural architecture</h1>
+<nav id="modes"></nav>
+<section id="viewer">
+<div class="grid">
+<div class="panel"><div class="row"><select id="layer" aria-label="Atlas layer"></select><a id="full" target="_blank">Open full resolution ↗</a></div><a id="map" target="_blank"><img id="atlas" alt="World atlas"></a><p id="route"></p></div>
+<div><div class="row"><select id="room" aria-label="Chamber"></select><small id="pos"></small></div>
+<h2 id="title"></h2><img id="shot" alt="Engine view from chamber center">
+<div class="scroll" id="detail"></div><p>Heights and light use sector medians. Captured frames face northeast from the chamber center.</p></div>
+</div>
+<h2>Surface distributions</h2>
+<div class="row"><nav id="materials"></nav><a id="source">Source profile ↗</a></div>
+<div class="pair panel" id="bars"></div>
+<p>Top eight shares by surface area. Light uses floor area. Solid columns are included in sector statistics.</p>
+<h2>Engine comparison</h2><div class="scroll" id="bench"></div>
+<p>Peak counts cover sampled views. CPU time measures the software renderer per frame, excluding display and input. A dash indicates no engine probe.</p>
+</section>
+<h2>Source index</h2><div class="scroll" id="index"></div>
+<p>Area excludes unreconstructed sectors. Corridor width and room span are component estimates. Sky area is an outdoor proxy.</p>
+</main>
+<script>
+const {targets,runs,layers}=/*DATA*/;
+const el=id=>document.getElementById(id), names=Object.keys(runs);
+let mode=names.includes('hybrid')?'hybrid':names[0], field='wall';
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+function table(headers,rows){
+ return '<table><thead><tr>'+headers.map(t=>'<th>'+esc(t)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+esc(x??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+}
+const pct=n=>Math.round(n*100)+'%', med=(p,k)=>p.measured[k].median;
+el('index').innerHTML=table(['Map','Sectors','Parts','Top wall','Top floor','Light','Clearance','Axial','Sky','Span','Corridor','Missing'],Object.entries(targets).map(([id,p])=>[id,p.sectors,p.components,Object.keys(p.materials.wall)[0],Object.keys(p.materials.floor)[0],med(p,'light'),med(p,'clearance'),pct(p.orthogonal),pct(p.sky_fraction),p.inferred.room_span.median,p.inferred.corridor_width.median,p.unpolygonized.length]));
+function buttons(id,keys,selected,fn){
+ el(id).replaceChildren(...keys.map(k=>{let b=document.createElement('button');b.textContent=k.replaceAll('_',' ');if(k===selected)b.className='on';b.onclick=()=>fn(k);return b}))
+}
+function atlas(){
+ const link='../previews/'+mode+'/'+el('layer').value+'.svg';
+ el('full').href=el('map').href=el('atlas').src=link
+}
+function showRoom(){
+ const r=runs[mode],k=el('room').value,a=targets[k],b=r.actual[k],room=r.rooms[k];
+ el('title').textContent=k+'  /  '+room.name;
+ el('pos').textContent='XY  '+room.center.join(', ');
+ el('shot').hidden=!r.stats.probe;
+ el('shot').style.display=r.stats.probe?'block':'none';
+ if(r.stats.probe)el('shot').src='../previews/'+mode+'/'+k+'.png';
+ el('source').href='../profiles/'+k+'.json';
+ const rows=['floor_z','ceiling_z','clearance','light'].map(f=>[f.replace('_',' '),med(a,f),med(b,f)]);
+ rows.push(['axial walls',pct(a.orthogonal),pct(b.orthogonal)],['sky',pct(a.sky_fraction),pct(b.sky_fraction)]);
+ el('detail').innerHTML=table(['Metric','Source','Chamber'],rows);
+ buttons('materials',['wall','floor','ceiling','light_area','upper','lower','middle'],field,k=>{field=k;showRoom()});
+ el('bars').innerHTML=[a,b].map((p,i)=>{
+ const entries=Object.entries(p.materials[field]??{}).sort((a,b)=>b[1]-a[1]),sum=entries.reduce((s,e)=>s+e[1],0);
+ return '<div class="'+(i?'actual':'target')+'"><h3>'+(i?'Generated':'Source')+'</h3>'+entries.slice(0,8).map(([t,v])=>'<div class="metric">'+esc(t)+'<span>'+(100*v/sum).toFixed(1)+'%</span></div><i class="bar" style="width:'+100*v/sum+'%"></i>').join('')+'</div>'
+ }).join('')
+}
+function show(){
+ const r=runs[mode],prev=el('room').value;
+ buttons('modes',names,mode,k=>{mode=k;show()});
+ el('room').replaceChildren(...Object.keys(r.rooms).map(k=>new Option(k+' · '+r.rooms[k].name,k)));
+ if(r.rooms[prev])el('room').value=prev;
+ el('route').textContent='Seed '+r.config.seed+' · '+r.config.policy+' · '+r.stats.navigation.reachable+' chambers · '+r.stats.navigation.routes+' links · Start '+r.start+' · Exit '+r.exit+' north wall';
+ atlas();showRoom()
+}
+if(!mode)el('viewer').hidden=true;
+else{
+ el('layer').replaceChildren(...layers.map(k=>new Option(k,k)));
+ el('room').onchange=showRoom;el('layer').onchange=atlas;
+ el('bench').innerHTML=table(['World','Sectors','Lines','Segs','Block bytes','Rooms','Moves','Views','Planes /128','Draw /256','Slots /20480','ms / view'],names.map(n=>{
+ const {counts:c,navigation:v,probe:p}=runs[n].stats;
+ return [n,c.SECTORS,c.LINEDEFS,c.SEGS,c.BLOCKMAP,v.reachable,p?.moves,p?.frames,p?.planes,p?.drawsegs,p?.openings,p?(p.render_cpu_ms/p.frames).toFixed(3):null]
+ }));
+ show()
+}
+</script>
+</html>
