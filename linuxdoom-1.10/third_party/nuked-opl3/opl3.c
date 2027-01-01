@@ -1074,15 +1074,17 @@ static void OPL3_ChannelSet4Op(opl3_chip *chip, uint8_t data)
     }
 }
 
+// Modified for the macOS DOOM port, 2027-01-01. Compress the 32-bit
+// channel sum before narrowing, preserving quiet and normal samples exactly.
+// A hard clip here would reach the host mixer as a flat-topped waveform.
 static int16_t OPL3_ClipSample(int32_t sample)
 {
-    if (sample > 32767)
+    const int32_t knee = 24576;
+    if (sample > knee || sample < -knee)
     {
-        sample = 32767;
-    }
-    else if (sample < -32768)
-    {
-        sample = -32768;
+        int64_t excess = (sample < 0 ? -(int64_t)sample : sample) - knee;
+        int32_t level = knee + (int32_t)(8192 * excess / (8192 + excess));
+        return (int16_t)(sample < 0 ? -level : level);
     }
     return (int16_t)sample;
 }

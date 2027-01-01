@@ -176,7 +176,8 @@ static void CheckMusicKey(void)
     eventtail = eventhead; // Prior checks inspected the pending events directly.
     SDL_Event key = {.type = SDL_KEYDOWN};
     key.key.keysym.scancode = SDL_SCANCODE_GRAVE;
-    key.key.keysym.sym = SDLK_HASH; // Different layout, same physical key.
+    // The layout character would normally trigger a screen-size change.
+    key.key.keysym.sym = SDLK_MINUS;
     gamestate = GS_LEVEL;
     S_ChangeMusic(mus_e1m1, true);
     int song = S_music[mus_e1m1].handle;
@@ -201,6 +202,7 @@ static void CheckMusicKey(void)
     assert(menuactive && I_MusicMode() == SB16_ENHANCED);
     menuactive = false;
     netgame = true;
+    key.key.keysym.sym = SDLK_HASH;
     opener.key.keysym.sym = SDLK_t;
     assert(SDL_PushEvent(&opener) == 1);
     assert(SDL_PushEvent(&key) == 1);

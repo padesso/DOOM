@@ -169,6 +169,10 @@ void D_ProcessEvents (void)
     for ( ; eventtail != eventhead ; eventtail = (eventtail + 1)&(MAXEVENTS-1) )
     {
 	ev = &events[eventtail];
+#ifdef USE_SDL2
+        if (G_MusicResponder(ev))
+            continue;
+#endif
 	if (M_Responder (ev))
 	    continue;               // menu ate the event
 	G_Responder (ev);

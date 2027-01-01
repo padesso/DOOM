@@ -61,7 +61,8 @@ No separate music files are needed.
 
 The Mac build includes [Nuked OPL3 1.8](https://github.com/nukeykt/Nuked-OPL3/tree/267ec689abd2792469698a85bec1ebb4d57254ce),
 © 2013–2020 Nuke.YKT, under [LGPL 2.1 or later](linuxdoom-1.10/third_party/nuked-opl3/LICENSE).
-The FM driver uses [Chocolate DOOM's OPL implementation](https://github.com/chocolate-doom/chocolate-doom/blob/17ec6052eec645601baa2f921b56a96d4aa5aa73/src/i_oplmusic.c)
+The local change to its output stage softens high peaks before the mix is
+converted to 16-bit samples. The FM driver uses [Chocolate DOOM's OPL implementation](https://github.com/chocolate-doom/chocolate-doom/blob/17ec6052eec645601baa2f921b56a96d4aa5aa73/src/i_oplmusic.c)
 as a reference. Pitch, dynamics and voice allocation approximate the DOS driver.
 
 Use **Options → Sound Volume** to adjust music independently of sound effects.

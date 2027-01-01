@@ -499,10 +499,6 @@ void G_DoLoadLevel (void)
 } 
  
  
-//
-// G_Responder  
-// Get info needed to make ticcmd_ts for the players.
-// 
 #ifdef USE_SDL2
 static boolean GameplayBinding(int key)
 {
@@ -511,8 +507,26 @@ static boolean GameplayBinding(int key)
         || key == key_use || key == key_strafe || key == key_speed
         || (key >= '1' && key <= '9');
 }
+
+// Process the shortcut in input order, before global menu accelerators
+// interpret a layout-dependent character such as minus or equals.
+boolean G_MusicResponder(const event_t *ev)
+{
+    if (ev->type != ev_keydown || !(ev->data2 & KEYFLAG_MUSIC)
+        || gamestate != GS_LEVEL || menuactive || chat_on || demoplayback
+        || GameplayBinding(ev->data1) || !I_MusicEnabled())
+        return false;
+    extern boolean message_dontfuckwithme;
+    players[consoleplayer].message = I_CycleMusicMode();
+    message_dontfuckwithme = true;
+    return true;
+}
 #endif
 
+//
+// G_Responder
+// Get info needed to make ticcmd_ts for the players.
+//
 boolean G_Responder (event_t* ev) 
 { 
     // allow spy mode changes even during the demo
@@ -555,17 +569,6 @@ boolean G_Responder (event_t* ev)
 #endif 
 	if (HU_Responder (ev)) 
 	    return true;	// chat ate the event 
-#ifdef USE_SDL2
-        if (ev->type == ev_keydown && (ev->data2 & KEYFLAG_MUSIC)
-            && !menuactive && !chat_on && !demoplayback && !GameplayBinding(ev->data1)
-            && I_MusicEnabled())
-        {
-            extern boolean message_dontfuckwithme;
-            players[consoleplayer].message = I_CycleMusicMode();
-            message_dontfuckwithme = true;
-            return true;
-        }
-#endif
 	if (ST_Responder (ev)) 
 	    return true;	// status window ate it 
 	if (AM_Responder (ev)) 

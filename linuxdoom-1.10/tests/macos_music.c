@@ -99,6 +99,16 @@ static void CheckPolyphony(void)
 
 static void CheckHeadroom(void)
 {
+    // Drive the chip above the 16-bit range before the host mixer.
+    int16_t mono[8192], stereo[8192];
+    FM_Reset();
+    FM_Event(0xb0, 7, 127);
+    for (int i = 0; i < 18; ++i)
+        FM_Event(0x90, 12, 127);
+    FM_Render(mono, stereo, 4096);
+    int raw = Peak(stereo, 8192);
+    assert(raw > 24576 && raw < 32767);
+
     // Stack the same loud test tone across all nine compatibility voices.
     byte loud[16 + 3 + 9 * 3 + 2] = {
         'M','U','S',26, sizeof(loud) - 16,0, 16,0, 1,0, 0,0, 0,0, 0,0,
