@@ -41,8 +41,12 @@ rcsid[] = "$Id: i_unix.c,v 1.5 1997/02/03 22:45:10 b1 Exp $";
 #include <unistd.h>
 #include <sys/ioctl.h>
 
-// Linux voxware output.
+#ifdef USE_SDL2
+#include <SDL.h>
+#else
 #include <linux/soundcard.h>
+#endif
+#include <string.h>
 
 // Timer stuff. Experimental.
 #include <time.h>
@@ -81,7 +85,9 @@ void I_SoundDelTimer( void );
 // A quick hack to establish a protocol between
 // synchronous mix buffer updates and asynchronous
 // audio writes. Probably redundant with gametic.
+#ifdef SNDINTR
 static int flag = 0;
+#endif
 
 // The number of internal mixing channels,
 //  the samples calculated for each mixing step,
@@ -103,7 +109,11 @@ static int flag = 0;
 int 		lengths[NUMSFX];
 
 // The actual output device.
-int	audio_fd;
+#ifdef USE_SDL2
+static SDL_AudioDeviceID device;
+#else
+int audio_fd;
+#endif
 
 // The global mixing buffer.
 // Basically, samples from all active internal channels
@@ -153,6 +163,7 @@ int*		channelrightvol_lookup[NUM_CHANNELS];
 
 
 
+#ifndef USE_SDL2
 //
 // Safe ioctl, convenience.
 //
@@ -173,10 +184,7 @@ myioctl
 	exit(-1);
     }
 }
-
-
-
-
+#endif
 
 //
 // This function loads the sound data from the WAD lump,
@@ -198,7 +206,7 @@ getsfx
     
     // Get the sound data from the WAD, allocate lump
     //  in zone memory.
-    sprintf(name, "ds%s", sfxname);
+    snprintf(name, sizeof(name), "ds%s", sfxname);
 
     // Now, there is a severe problem with the
     //  sound handling, in it is not (yet/anymore)
@@ -216,6 +224,8 @@ getsfx
       sfxlump = W_GetNumForName(name);
     
     size = W_LumpLength( sfxlump );
+    if (size <= 8)
+        I_Error("Invalid sound lump %s", name);
 
     // Debug.
     // fprintf( stderr, "." );
@@ -451,7 +461,11 @@ void I_SetMusicVolume(int volume)
 int I_GetSfxLumpNum(sfxinfo_t* sfx)
 {
     char namebuf[9];
-    sprintf(namebuf, "ds%s", sfx->name);
+#ifdef USE_SDL2
+    if (sfx->link)
+        sfx = sfx->link;
+#endif
+    snprintf(namebuf, sizeof(namebuf), "ds%s", sfx->name);
     return W_GetNumForName(namebuf);
 }
 
@@ -492,6 +506,10 @@ I_StartSound
     //fprintf( stderr, "starting sound %d", id );
     
     // Returns a handle (not used).
+#ifdef USE_SDL2
+    if (!device)
+        return 0;
+#endif
     id = addsfx( id, vol, steptable[pitch], sep );
 
     // fprintf( stderr, "/handle is %d\n", id );
@@ -504,24 +522,24 @@ I_StartSound
 
 void I_StopSound (int handle)
 {
-  // You need the handle returned by StartSound.
-  // Would be looping all channels,
-  //  tracking down the handle,
-  //  an setting the channel to zero.
-  
-  // UNUSED.
-  handle = 0;
+#ifdef USE_SDL2
+    for (int i = 0; i < NUM_CHANNELS; i++)
+        if (channelhandles[i] == handle)
+            channels[i] = NULL;
+#endif
 }
-
 
 int I_SoundIsPlaying(int handle)
 {
-    // Ouch.
+#ifdef USE_SDL2
+    for (int i = 0; i < NUM_CHANNELS; i++)
+        if (channelhandles[i] == handle && channels[i])
+            return 1;
+    return 0;
+#else
     return gametic < handle;
+#endif
 }
-
-
-
 
 //
 // This function loops all active (internal) sound
@@ -665,8 +683,17 @@ void I_UpdateSound( void )
 void
 I_SubmitSound(void)
 {
-  // Write it to DSP device.
+#ifdef USE_SDL2
+  // Pace the mixer by audio consumption, independent of render rate.
+  if (device && SDL_GetQueuedAudioSize(device) <= SAMPLECOUNT * BUFMUL)
+  {
+      I_UpdateSound();
+      if (SDL_QueueAudio(device, mixbuffer, SAMPLECOUNT * BUFMUL) < 0)
+          I_Error("SDL audio queue: %s", SDL_GetError());
+  }
+#else
   write(audio_fd, mixbuffer, SAMPLECOUNT*BUFMUL);
+#endif
 }
 
 
@@ -691,8 +718,12 @@ I_UpdateSoundParams
 
 
 void I_ShutdownSound(void)
-{    
-#ifdef SNDSERV
+{
+#ifdef USE_SDL2
+  if (device)
+      SDL_CloseAudioDevice(device);
+  device = 0;
+#elif defined(SNDSERV)
   if (sndserver)
   {
     // Send a "quit" command.
@@ -764,6 +795,19 @@ I_InitSound()
   I_SoundSetTimer( SOUND_INTERVAL );
 #endif
     
+#ifdef USE_SDL2
+  SDL_AudioSpec spec = {0};
+  spec.freq = SAMPLERATE;
+  spec.format = AUDIO_S16SYS;
+  spec.channels = 2;
+  spec.samples = SAMPLECOUNT / 2;
+  if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0)
+      device = SDL_OpenAudioDevice(NULL, 0, &spec, NULL, 0);
+  if (device)
+      SDL_PauseAudioDevice(device, 0);
+  else
+      fprintf(stderr, "SDL audio disabled: %s\n", SDL_GetError());
+#else
   // Secure and configure sound device first.
   fprintf( stderr, "I_InitSound: ");
   
@@ -793,6 +837,7 @@ I_InitSound()
   fprintf(stderr, " configured audio device\n" );
 
     
+#endif
   // Initialize external data (all sounds) at start, keep static.
   fprintf( stderr, "I_InitSound: ");
   
@@ -808,7 +853,7 @@ I_InitSound()
     {
       // Previously loaded already?
       S_sfx[i].data = S_sfx[i].link->data;
-      lengths[i] = lengths[(S_sfx[i].link - S_sfx)/sizeof(sfxinfo_t)];
+      lengths[i] = lengths[S_sfx[i].link - S_sfx];
     }
   }
 
@@ -891,6 +936,7 @@ int I_QrySongPlaying(int handle)
 
 
 //
+#ifdef SNDINTR
 // Experimental stuff.
 // A Linux timer interrupt, for asynchronous
 //  sound output.
@@ -983,3 +1029,4 @@ void I_SoundDelTimer()
   if ( I_SoundSetTimer( 0 ) == -1)
     fprintf( stderr, "I_SoundDelTimer: failed to remove interrupt. Doh!\n");
 }
+#endif

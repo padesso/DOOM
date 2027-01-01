@@ -150,7 +150,7 @@ int 		eventtail;
 void D_PostEvent (event_t* ev)
 {
     events[eventhead] = *ev;
-    eventhead = (++eventhead)&(MAXEVENTS-1);
+    eventhead = (eventhead + 1)&(MAXEVENTS-1);
 }
 
 
@@ -167,7 +167,7 @@ void D_ProcessEvents (void)
 	 && (W_CheckNumForName("map01")<0) )
       return;
 	
-    for ( ; eventtail != eventhead ; eventtail = (++eventtail)&(MAXEVENTS-1) )
+    for ( ; eventtail != eventhead ; eventtail = (eventtail + 1)&(MAXEVENTS-1) )
     {
 	ev = &events[eventtail];
 	if (M_Responder (ev))
@@ -394,7 +394,7 @@ void D_DoomLoop (void)
 	// Update display, next frame, with current state.
 	D_Display ();
 
-#ifndef SNDSERV
+#if !defined(SNDSERV) && !defined(USE_SDL2)
 	// Sound mixing for the buffer is snychronous.
 	I_UpdateSound();
 #endif	
@@ -1018,6 +1018,8 @@ void D_DoomMain (void)
     Z_Init ();
 
     printf ("W_Init: Init WADfiles.\n");
+    if (!wadfiles[0])
+        I_Error ("No IWAD found. Set DOOMWADDIR to the directory containing doom.wad, doom1.wad or doom2.wad.");
     W_InitMultipleFiles (wadfiles);
     
 
@@ -1119,7 +1121,7 @@ void D_DoomMain (void)
 	// for statistics driver
 	extern  void*	statcopy;                            
 
-	statcopy = (void*)atoi(myargv[p+1]);
+	statcopy = (void*)strtoul(myargv[p+1], NULL, 10);
 	printf ("External statistics registered.\n");
     }
     
