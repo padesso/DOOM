@@ -155,6 +155,14 @@ static void CheckMusic(void)
     assert(!S_music[mus_e1m1].data && S_music[mus_introa].data);
     S_StopMusic();
     assert(!S_music[mus_introa].data);
+    // Simulate the earlier FM lump belonging to a different WAD.
+    int fm = W_GetNumForName("D_INTROA");
+    int source = lumpinfo[fm].handle;
+    lumpinfo[fm].handle = -1;
+    S_StartMusic(mus_intro);
+    assert(S_music[mus_intro].data && !S_music[mus_introa].data);
+    S_StopMusic();
+    lumpinfo[fm].handle = source;
     I_CycleMusicMode();
     I_CycleMusicMode();
     S_StartMusic(mus_intro);
@@ -165,34 +173,50 @@ static void CheckMusic(void)
 
 static void CheckMusicKey(void)
 {
+    eventtail = eventhead; // Prior checks inspected the pending events directly.
     SDL_Event key = {.type = SDL_KEYDOWN};
-    key.key.keysym.sym = SDLK_BACKQUOTE;
+    key.key.keysym.scancode = SDL_SCANCODE_GRAVE;
+    key.key.keysym.sym = SDLK_HASH; // Different layout, same physical key.
     gamestate = GS_LEVEL;
     S_ChangeMusic(mus_e1m1, true);
     int song = S_music[mus_e1m1].handle;
     assert(I_MusicMode() == SB16_CLASSIC);
     assert(SDL_PushEvent(&key) == 1);
     I_StartTic();
+    D_ProcessEvents();
     assert(I_MusicMode() == SB16_ENHANCED);
     assert(!strcmp(players[consoleplayer].message, "MUSIC: SB16 ENHANCED"));
     key.key.repeat = 1;
     assert(SDL_PushEvent(&key) == 1);
     I_StartTic();
+    D_ProcessEvents();
     key.key.repeat = 0;
-    menuactive = true;
+
+    SDL_Event opener = {.type = SDL_KEYDOWN};
+    opener.key.keysym.sym = SDLK_ESCAPE;
+    assert(SDL_PushEvent(&opener) == 1);
     assert(SDL_PushEvent(&key) == 1);
     I_StartTic();
+    D_ProcessEvents();
+    assert(menuactive && I_MusicMode() == SB16_ENHANCED);
     menuactive = false;
-    chat_on = true;
+    netgame = true;
+    opener.key.keysym.sym = SDLK_t;
+    assert(SDL_PushEvent(&opener) == 1);
     assert(SDL_PushEvent(&key) == 1);
     I_StartTic();
-    chat_on = false;
-    assert(I_MusicMode() == SB16_ENHANCED);
+    D_ProcessEvents();
+    assert(chat_on && I_MusicMode() == SB16_ENHANCED);
+    assert(HU_dequeueChatChar() && HU_dequeueChatChar() == '#');
+    netgame = chat_on = false;
+
     assert(SDL_PushEvent(&key) == 1);
     I_StartTic();
+    D_ProcessEvents();
     assert(I_MusicMode() == MAC_MIDI);
     assert(SDL_PushEvent(&key) == 1);
     I_StartTic();
+    D_ProcessEvents();
     assert(I_MusicMode() == SB16_CLASSIC && I_QrySongPlaying(song));
     S_StopMusic();
 }

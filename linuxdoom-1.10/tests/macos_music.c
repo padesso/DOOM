@@ -97,6 +97,69 @@ static void CheckPolyphony(void)
     }
 }
 
+static void CheckHeadroom(void)
+{
+    // Stack the same loud test tone across all nine compatibility voices.
+    byte loud[16 + 3 + 9 * 3 + 2] = {
+        'M','U','S',26, sizeof(loud) - 16,0, 16,0, 1,0, 0,0, 0,0, 0,0,
+        0x40, 3, 127
+    };
+    for (int i = 0; i < 9; ++i)
+    {
+        loud[19 + i*3] = i == 8 ? 0x90 : 0x10;
+        loud[20 + i*3] = 128 | 12;
+        loud[21 + i*3] = 127;
+    }
+    loud[sizeof(loud) - 2] = 35;
+    loud[sizeof(loud) - 1] = 0x60;
+    int song = I_RegisterSong(loud, sizeof(loud));
+    assert(song);
+    I_PlaySong(song, 0);
+    float peak = Render(4096);
+    assert(peak > 0.75f && peak < 0.875f);
+    I_CycleMusicMode();
+    peak = Render(4096);
+    assert(peak > 0.75f && peak < 0.875f);
+    I_CycleMusicMode();
+    I_CycleMusicMode();
+    I_UnRegisterSong(song);
+}
+
+static void CheckControllers(void)
+{
+    int16_t mono[4096], stereo[4096];
+    FM_Reset();
+    FM_Event(0x90, 60, 120);
+    FM_Event(0xb0, 64, 127);
+    FM_Event(0xb0, 123, 0);
+    FM_Render(mono, stereo, 2048);
+    assert(Peak(mono + 2048, 2048) > 500);
+    FM_Event(0xb0, 64, 0);
+    FM_Render(mono, stereo, 2048);
+    assert(Peak(mono + 2048, 2048) < 10);
+
+    // Patch 1 has an infinite release. Silence one tail and one active note.
+    FM_Event(0xc0, 1, 0);
+    FM_Event(0x90, 60, 120);
+    FM_Event(0x90, 70, 120);
+    FM_Render(mono, stereo, 2048);
+    FM_Event(0x80, 60, 0);
+    FM_Render(mono, stereo, 2048);
+    assert(Peak(mono + 2048, 2048) > 500);
+    FM_Event(0xb0, 120, 0);
+    FM_Render(mono, stereo, 2048);
+    assert(Peak(mono + 2048, 2048) < 10 && Peak(stereo + 2048, 2048) < 10);
+
+    // A quiet drum on MIDI 9 must give way before melody on MIDI 15.
+    FM_Reset();
+    FM_Event(0x9f, 60, 120);
+    FM_Event(0x99, 35, 1);
+    for (int i = 0; i < 8; ++i)
+        FM_Event(0x90, 30 + i, 1);
+    FM_Render(mono, stereo, 2048);
+    assert(Peak(mono + 2048, 2048) > 500);
+}
+
 // A single synthetic sine patch. Pan the channel left to distinguish
 // compatibility mode from OPL3 while the very same note is held.
 static void CheckModes(void)
@@ -106,6 +169,8 @@ static void CheckModes(void)
     bank[8 + 4 + 7] = 0x21;
     bank[8 + 4 + 8] = 0xf0;
     bank[8 + 4 + 9] = 0x0f;
+    memcpy(bank + 8 + 36, bank + 8, 36);
+    bank[8 + 36 + 4 + 9] = 0;
     const byte panned[] = {
         'M','U','S',26, 10,0, 16,0, 1,0, 0,0, 0,0, 0,0,
         0x40,4,0, 0x90, 60 | 128, 120, 35, 0, 60, 0x60
@@ -120,9 +185,11 @@ static void CheckModes(void)
     bank[0] = '#';
     I_InitMusic(bank, sizeof(bank));
     CheckPolyphony();
+    CheckControllers();
     memset(bank, 0, sizeof(bank)); // Simulate a discarded WAD cache entry.
     assert(I_MusicMode() == SB16_CLASSIC);
     I_SetMusicVolume(15);
+    CheckHeadroom();
     int song = I_RegisterSong(panned, sizeof(panned));
     assert(song);
     I_PlaySong(song, 0);

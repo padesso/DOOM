@@ -1,5 +1,6 @@
 // Render the current WAD score on the game thread into the SDL output queue.
 // No audio callback touches zone memory, the mixer or the song lifetime.
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -253,6 +254,16 @@ static void RenderMidi(float *left, float *right, unsigned n)
     sample_time += n;
 }
 
+// Keep normal transients unchanged. Compress unusually loud mixes smoothly
+// toward 7/8 full scale to leave some headroom for the effects bus.
+static float MusicSample(float value)
+{
+    float excess = fabsf(value) - 0.625f;
+    if (excess <= 0)
+        return value;
+    return copysignf(0.625f + excess / (1 + 4 * excess), value);
+}
+
 void I_MixMusic(float *stereo, unsigned frames)
 {
     float left[RENDER_FRAMES], right[RENDER_FRAMES];
@@ -291,8 +302,8 @@ void I_MixMusic(float *stereo, unsigned frames)
                 l += (mono + wide * enhanced[2*i]) / 32768.0f;
                 r += (mono + wide * enhanced[2*i+1]) / 32768.0f;
             }
-            *stereo++ += gain * l;
-            *stereo++ += gain * r;
+            *stereo++ += MusicSample(gain * l);
+            *stereo++ += MusicSample(gain * r);
         }
         remaining -= n;
         frames -= n;

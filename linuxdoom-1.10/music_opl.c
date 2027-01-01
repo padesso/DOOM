@@ -21,7 +21,7 @@ typedef struct
     channel_t *channel;
     const uint8_t *patch;
     int key, velocity, pitch, high;
-    boolean secondary, held;
+    boolean secondary, held, releasing;
     unsigned age;
 } voice_t;
 
@@ -133,8 +133,30 @@ static void Release(fm_t *fm, int i)
 {
     voice_t *v = &fm->voices[i];
     OPL3_WriteRegBuffered(&fm->chip, 0xb0 + ChannelReg(i), v->high);
-    v->channel = NULL;
+    v->releasing = true;
     v->age = ++fm->clock;
+}
+
+// A key-off alone can leave a slow or infinite release. Keep ownership
+// until reuse so All Sound Off can also damp previously released notes.
+static void Silence(fm_t *fm, int i)
+{
+    voice_t *v = &fm->voices[i];
+    if (!v->releasing)
+        Release(fm, i);
+    for (int op = OperatorReg(i); op <= OperatorReg(i) + 3; op += 3)
+    {
+        OPL3_WriteRegBuffered(&fm->chip, 0x40 + op, 63);
+        OPL3_WriteRegBuffered(&fm->chip, 0x80 + op, 0x0f);
+    }
+    v->channel = NULL;
+}
+
+static int PriorityIndex(const voice_t *v)
+{
+    // Undo the decoder's MIDI percussion swap to rank original MUS channels.
+    int ch = (int)(v->channel - channels);
+    return ch == DRUMS ? 15 : ch == 15 ? DRUMS : ch;
 }
 
 // Use the longest idle slot first so released notes have time to decay.
@@ -145,13 +167,13 @@ static int Allocate(fm_t *fm, int secondary)
     for (int i = 0; i < fm->limit; ++i)
     {
         voice_t *v = &fm->voices[i], *old = &fm->voices[victim];
-        if (!v->channel)
+        if (!v->channel || v->releasing)
         {
             if (free_slot < 0 || v->age < fm->voices[free_slot].age)
                 free_slot = i;
         }
         else if (old->channel && (v->secondary > old->secondary ||
-                 (v->secondary == old->secondary && v->channel >= old->channel)))
+                 (v->secondary == old->secondary && PriorityIndex(v) >= PriorityIndex(old))))
             victim = i;
     }
     if (free_slot >= 0 || secondary)
@@ -204,15 +226,17 @@ static void UpdateVoices(fm_t *fm, int ch, int type, int key, int value)
         voice_t *v = &fm->voices[i];
         if (v->channel != c)
             continue;
-        if (type == 0x80 || type == 0x90)
+        if (type == 0xb0 && key == 120)
+            Silence(fm, i);
+        else if (v->releasing)
+            continue;
+        else if (((type == 0x80 || type == 0x90) && v->key == key)
+                 || (type == 0xb0 && key == 123))
         {
-            if (v->key == key)
-            {
-                if (c->sustain)
-                    v->held = true;
-                else
-                    Release(fm, i);
-            }
+            if (c->sustain)
+                v->held = true;
+            else
+                Release(fm, i);
         }
         else if (type == 0xe0)
             SetPitch(fm, i);
@@ -224,7 +248,7 @@ static void UpdateVoices(fm_t *fm, int ch, int type, int key, int value)
                 SetPan(fm, i);
             if (key == 121)
                 SetPitch(fm, i);
-            if (key == 120 || key == 123 || (v->held && !c->sustain))
+            if (v->held && !c->sustain)
                 Release(fm, i);
         }
     }
