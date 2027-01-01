@@ -23,7 +23,8 @@ static boolean theme(theme_t *t, const byte *p)
     t->light = p[4];
     t->rise = p[5];
     t->mass = p[6];
-    if (t->light < 144 || t->light > 208 || t->rise < 8 || t->rise > 12 || t->mass > 14)
+    if (t->light < 144 || t->light > 208 || t->rise < 8 || t->rise > 12 || t->mass < 4 ||
+        t->mass > 14)
         return false;
     int *out[] = {&t->flat, &t->lid, &t->alt, &t->liquid, &t->wall, &t->accent};
     for (int i = 0; i < 6; i++)
@@ -60,6 +61,14 @@ static boolean geometry(cell_t *c, int room)
         int side = l->backsector == s;
         vertex_t *a = side ? l->v2 : l->v1, *b = side ? l->v1 : l->v2;
         double x = a->x / FRACUNIT, y = a->y / FRACUNIT, u = b->x / FRACUNIT, v = b->y / FRACUNIT;
+        if (!k || x < c->left)
+            c->left = x;
+        if (!k || x > c->right)
+            c->right = x;
+        if (!k || y < c->bottom)
+            c->bottom = y;
+        if (!k || y > c->top)
+            c->top = y;
         double cross = u * y - x * v;
         sum += cross;
         c->x += (x + u) * cross;
@@ -197,6 +206,8 @@ void WFC_Load(int map)
     Z_ChangeTag(lumpcache[index], PU_CACHE);
     if (!error && (!distances(lab->rooms) || !distances(lab->rooms + 1)))
         error = "missing portal or disconnected graph";
+    if (!error && (!WFC_Grid(lab->rooms) || !WFC_Grid(lab->rooms + 1)))
+        error = "navigation tile capacity or lane mismatch";
     if (error)
     {
         fprintf(stderr, "DLAB002 disabled: %s\n", error);
@@ -204,6 +215,7 @@ void WFC_Load(int map)
         lab = NULL;
         return;
     }
+    WFC_Rules();
     lab->width = .20;
     lab->dark = true;
 }

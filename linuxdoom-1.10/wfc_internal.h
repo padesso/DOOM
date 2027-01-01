@@ -13,6 +13,8 @@
 enum
 {
     CAP = 256,
+    GRID = 40,
+    TILES = GRID * GRID,
     DEGREE = 24,
     PROFILES = 6
 };
@@ -45,6 +47,7 @@ typedef struct
     sector_t *sector;
     architecture_t original, target, current, next;
     double x, y, area, perimeter, distance[2], progress;
+    int left, right, bottom, top;
     int degree, neighbor[DEGREE];
     boolean lane, portal, reachable;
     unsigned mask;
@@ -62,6 +65,19 @@ typedef enum
 } phase_t;
 typedef struct
 {
+    int count, ids[16], center;
+} tile_t;
+typedef struct
+{
+    unsigned rng;
+    int attempts, decisions, contradictions, work;
+    double ms, solid, open, connected, features;
+    const char *failure;
+} solver_t;
+typedef struct
+{
+    tile_t tiles[TILES];
+    solver_t solver;
     cell_t *cells;
     int index, profile, nextProfile, selection;
     unsigned seed, targetSeed;
@@ -78,9 +94,18 @@ typedef struct
     cell_t cells[2 * CAP + 3];
     int owner[2 * CAP + 3];
     double width, jitter;
+    int solidMax, openMin, connectedMin, featureMax, variation, contrast, retries, budget;
+    boolean trace;
+    unsigned support[1 << ROLES];
     boolean euclidean, dark;
 } lab_t;
 extern lab_t *lab;
 boolean WFC_Apply(room_t *r);
 boolean WFC_Animate(room_t *r, double progress);
+void WFC_Rules(void);
+architecture_t WFC_State(theme_t *t, role_t role);
+boolean WFC_Grid(room_t *r);
+const char *WFC_Validate(room_t *r);
+void WFC_Begin(room_t *r);
+void WFC_Solve(room_t *r);
 #endif

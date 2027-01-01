@@ -40,6 +40,9 @@ boolean WFC_Apply(room_t *r)
             continue;
         sector_t *s = c->sector;
         fixed_t pad = mo->radius + MAXMOVE;
+        if (mo->x + pad < c->left * FRACUNIT || mo->x - pad > c->right * FRACUNIT ||
+            mo->y + pad < c->bottom * FRACUNIT || mo->y - pad > c->top * FRACUNIT)
+            continue;
         boolean near = true;
         for (int k = 0; k < s->linecount; k++)
         {

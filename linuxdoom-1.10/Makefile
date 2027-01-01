@@ -36,7 +36,7 @@ endif
 
 # not too sophisticated dependency
 OBJS=				\
-		$(O)/wfc_graph.o $(O)/wfc_animate.o \
+		$(O)/wfc_solver.o $(O)/wfc_validate.o $(O)/wfc_rules.o $(O)/wfc_graph.o $(O)/wfc_animate.o \
 		$(O)/doomdef.o		\
 		$(O)/doomstat.o		\
 		$(O)/dstrings.o		\

@@ -142,6 +142,78 @@ static void wave(room_t *r)
     assert(physical(r) == before);
 }
 
+static unsigned solution(room_t *r)
+{
+    unsigned h = 1;
+    for (int i = 0; i < lab->count; i++)
+        h = checksum(h, &r->cells[i].target, sizeof(architecture_t));
+    return h;
+}
+static void solve(room_t *r)
+{
+    WFC_Begin(r);
+    int n = 0;
+    while (r->phase == SOLVING || r->phase == VALIDATING)
+    {
+        WFC_Solve(r);
+        assert(++n <= lab->retries * (lab->count + 2));
+    }
+}
+static void solverTests(room_t *r)
+{
+    unsigned sample = 0, original = physical(r);
+    r->nextProfile = 3;
+    r->targetSeed = 731;
+    for (int pass = 0; pass < 2; pass++)
+    {
+        solve(r);
+        assert(r->valid);
+        if (pass)
+            assert(sample == solution(r));
+        sample = solution(r);
+        for (int i = 0; i < lab->count; i++)
+        {
+            cell_t *c = &r->cells[i];
+            assert(c->mask && !(c->mask & (c->mask - 1)));
+            for (int k = 0; k < c->degree; k++)
+            {
+                cell_t *d = &r->cells[c->neighbor[k]];
+                assert(lab->support[c->mask] & d->mask);
+                int found = 0;
+                for (int j = 0; j < d->degree; j++)
+                    found += d->neighbor[j] == i;
+                assert(found == 1);
+            }
+        }
+    }
+    WFC_Begin(r);
+    r->cells[0].mask = 0;
+    WFC_Solve(r);
+    assert(r->solver.contradictions == 1 && r->solver.attempts == 2);
+    lab->connectedMin = 100;
+    solve(r);
+    assert(!r->valid && r->solver.attempts == lab->retries && r->phase == STABLE);
+    assert(physical(r) == original);
+    lab->connectedMin = 45;
+    int failures = 0, retries = 0;
+    double ms = 0, solid = 0, features = 0;
+    for (int i = 0; i < 50; i++)
+    {
+        r->targetSeed = i;
+        r->nextProfile = i % PROFILES;
+        solve(r);
+        ms += r->solver.ms;
+        retries += r->solver.attempts - 1;
+        solid += r->solver.solid;
+        features += r->solver.features;
+        failures += !r->valid;
+    }
+    printf("SOLUTIONS failed %d retries %d mean %.3f ms solid %.1f features %.1f\n", failures,
+           retries, ms / 50, solid / 50, features / 50);
+    r->valid = false;
+    r->phase = STABLE;
+}
+
 int main(int argc, char **argv)
 {
     assert(argc >= 3);
@@ -155,6 +227,13 @@ int main(int argc, char **argv)
     unsigned initial = topology();
     mechanical(&lab->rooms[1]);
     wave(&lab->rooms[1]);
+    if (lab->count <= 128)
+        solverTests(lab->rooms + 1);
+    else
+    {
+        solve(lab->rooms + 1);
+        assert(!lab->rooms[1].valid);
+    }
     assert(initial == topology());
     printf("ROOMS %d frames %d planes %d walls %d slots %d\n", lab->count, frames, planes, draws,
            slots);
