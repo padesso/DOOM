@@ -25,9 +25,12 @@ static void WriteFixture(void)
     // A single 1x1 patch with pixel index 42 and a texture referencing it.
     static const byte patch[] = {1,0,1,0, 0,0,0,0, 12,0,0,0, 0,1,0,42,0,255};
     static const byte names[] = {1,0,0,0, 'T','E','S','T',0,0,0,0};
-    static const byte texture[40] = {
-        1,0,0,0, 8,0,0,0, 'W','A','L','L',0,0,0,0,
-        0,0,0,0, 1,0,1,0, 0,0,0,0, 1,0
+    // A 42-byte two-patch record puts WALL on a two-byte boundary.
+    static const byte texture[86] = {
+        2,0,0,0, 12,0,0,0, 54,0,0,0,
+        [12] = 'P','A','I','R', [24] = 2,0,1,0, [32] = 2,
+        [44] = 1,
+        [54] = 'W','A','L','L', [66] = 1,0,1,0, [74] = 1
     };
     static const byte palette[768] = {[42 * 3] = 255};
     static const byte sound[9] = {3,0,17,43,1,0,0,0,200};
@@ -143,6 +146,7 @@ int main(int argc, char **argv)
     R_InitTranslationTables();
     assert(!((uintptr_t)colormaps & 255) && !((uintptr_t)translationtables & 255));
     assert(R_GetColumn(R_TextureNumForName("WALL"), 0)[0] == 42);
+    assert(R_GetColumn(R_TextureNumForName("PAIR"), 1)[0] == 42);
     CheckSaveRoundTrip();
     CheckLargeSave();
 

@@ -42,6 +42,7 @@ rcsid[] = "$Id: r_data.c,v 1.4 1997/02/03 16:47:55 b1 Exp $";
 #include "r_sky.h"
 
 #include <alloca.h>
+#include <stddef.h>
 
 
 #include "r_data.h"
@@ -64,6 +65,8 @@ rcsid[] = "$Id: r_data.c,v 1.4 1997/02/03 16:47:55 b1 Exp $";
 // into the rectangular texture space using origin
 // and possibly other attributes.
 //
+// WAD textures and their patch lists have no native alignment padding.
+#pragma pack(push, 1)
 typedef struct
 {
     short	originx;
@@ -82,13 +85,17 @@ typedef struct
 typedef struct
 {
     char		name[8];
-    boolean		masked;	
+    int32_t		masked;
     short		width;
     short		height;
     int32_t	columndirectory;	// Unused 32-bit field on disk
     short		patchcount;
     mappatch_t	patches[1];
 } maptexture_t;
+#pragma pack(pop)
+
+_Static_assert(offsetof(maptexture_t, patches) == 22 && sizeof(mappatch_t) == 10,
+               "Unexpected WAD texture layout");
 
 
 // A single patch from a texture definition,
