@@ -67,7 +67,7 @@ void G_WorldDone (void);
 
 void G_Ticker (void);
 #ifdef USE_SDL2
-boolean G_MusicResponder(const event_t *ev);
+boolean G_IsMusicKey(const event_t *ev);
 #endif
 boolean G_Responder (event_t*	ev);
 

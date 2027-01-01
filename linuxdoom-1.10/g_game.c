@@ -505,21 +505,14 @@ static boolean GameplayBinding(int key)
     return key == key_right || key == key_left || key == key_up || key == key_down
         || key == key_strafeleft || key == key_straferight || key == key_fire
         || key == key_use || key == key_strafe || key == key_speed
-        || (key >= '1' && key <= '9');
+        || (key >= '1' && key < '1' + NUMWEAPONS - 1);
 }
 
-// Process the shortcut in input order, before global menu accelerators
-// interpret a layout-dependent character such as minus or equals.
-boolean G_MusicResponder(const event_t *ev)
+boolean G_IsMusicKey(const event_t *ev)
 {
-    if (ev->type != ev_keydown || !(ev->data2 & KEYFLAG_MUSIC)
-        || gamestate != GS_LEVEL || menuactive || chat_on || demoplayback
-        || GameplayBinding(ev->data1) || !I_MusicEnabled())
-        return false;
-    extern boolean message_dontfuckwithme;
-    players[consoleplayer].message = I_CycleMusicMode();
-    message_dontfuckwithme = true;
-    return true;
+    return ev->type == ev_keydown && (ev->data2 & KEYFLAG_MUSIC)
+        && gamestate == GS_LEVEL && !menuactive && !chat_on && !demoplayback
+        && !GameplayBinding(ev->data1) && I_MusicEnabled();
 }
 #endif
 
@@ -573,6 +566,13 @@ boolean G_Responder (event_t* ev)
 	    return true;	// status window ate it 
 	if (AM_Responder (ev)) 
 	    return true;	// automap ate it 
+#ifdef USE_SDL2
+        if (G_IsMusicKey(ev))
+        {
+            HU_Notify(I_CycleMusicMode());
+            return true;
+        }
+#endif
     } 
 	 
     if (gamestate == GS_FINALE) 

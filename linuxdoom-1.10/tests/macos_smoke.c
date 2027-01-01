@@ -173,6 +173,13 @@ static void CheckMusic(void)
 
 static void CheckMusicKey(void)
 {
+    extern int key_use, key_music, showMessages;
+    extern patch_t *hu_font[HU_FONTSIZE];
+    for (int i = 0; i < HU_FONTSIZE; ++i)
+        hu_font[i] = W_CacheLumpName("TEST", PU_STATIC);
+    gameepisode = gamemap = 1;
+    HU_Start();
+    showMessages = 0;
     eventtail = eventhead; // Prior checks inspected the pending events directly.
     SDL_Event key = {.type = SDL_KEYDOWN};
     key.key.keysym.scancode = SDL_SCANCODE_GRAVE;
@@ -186,7 +193,19 @@ static void CheckMusicKey(void)
     I_StartTic();
     D_ProcessEvents();
     assert(I_MusicMode() == SB16_ENHANCED);
-    assert(!strcmp(players[consoleplayer].message, "MUSIC: SB16 ENHANCED"));
+    screens[0][0] = 0;
+    HU_Drawer();
+    assert(screens[0][0] == 42);
+    showMessages = 1;
+    players[consoleplayer].message = "PICKUP";
+    HU_Ticker();
+    assert(!players[consoleplayer].message);
+    automapactive = true;
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    D_ProcessEvents();
+    assert(I_MusicMode() == SB16_ENHANCED); // Automap took zoom-out.
+    automapactive = false;
     key.key.repeat = 1;
     assert(SDL_PushEvent(&key) == 1);
     I_StartTic();
@@ -203,7 +222,7 @@ static void CheckMusicKey(void)
     menuactive = false;
     netgame = true;
     key.key.keysym.sym = SDLK_HASH;
-    opener.key.keysym.sym = SDLK_t;
+    key_music = opener.key.keysym.sym = SDLK_t;
     assert(SDL_PushEvent(&opener) == 1);
     assert(SDL_PushEvent(&key) == 1);
     I_StartTic();
@@ -212,7 +231,7 @@ static void CheckMusicKey(void)
     assert(HU_dequeueChatChar() && HU_dequeueChatChar() == '#');
     netgame = chat_on = false;
 
-    extern int key_use, key_music;
+    key_music = 0;
     extern boolean gamekeydown[];
     int saved = key_use;
     key_use = key.key.keysym.sym = SDLK_BACKQUOTE;
@@ -234,6 +253,8 @@ static void CheckMusicKey(void)
     I_StartTic();
     D_ProcessEvents();
     assert(I_MusicMode() == MAC_MIDI);
+    key_music = key.key.keysym.sym = SDLK_9;
+    key.key.keysym.scancode = SDL_SCANCODE_9;
     assert(SDL_PushEvent(&key) == 1);
     I_StartTic();
     D_ProcessEvents();
