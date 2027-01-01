@@ -1190,6 +1190,12 @@ char	savename[256];
 
 void G_LoadGame (char* name) 
 { 
+    if (M_CheckParm("-reconstruct"))
+    {
+        players[consoleplayer].message = "RECONSTRUCTION SAVES UNSUPPORTED";
+        return;
+    }
+
     strcpy (savename, name); 
     gameaction = ga_loadgame; 
 } 
@@ -1205,12 +1211,6 @@ void G_DoLoadGame (void)
     char	vcheck[VERSIONSIZE]; 
 	 
     gameaction = ga_nothing;
-    if (M_CheckParm("-reconstruct"))
-    {
-        players[consoleplayer].message = "RECONSTRUCTION SAVES UNSUPPORTED";
-        return;
-    }
-
     length = M_ReadFile (savename, &savebuffer); 
     save_p = savebuffer + SAVESTRINGSIZE;
     

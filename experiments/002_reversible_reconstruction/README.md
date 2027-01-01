@@ -162,7 +162,10 @@ assignments are written. At commit the target becomes the stable original.
 
 Run `./check-reconstruction.sh` for 10 cycles at default density or
 `./check-reconstruction.sh full` for 1,000 per density. Use `./check-lab.sh full`
-for the Mac smoke tests and 001 regressions. Outputs under
+for the Mac smoke tests and 001 regressions. Run
+`./check-reconstruction.sh asan` for an AddressSanitizer build of the room
+probe, 1,000 default-density cycles and eight additional layouts using
+Euclidean distance, jitter and theme retention. Outputs under
 `generated/reconstruction/` include PWADs, expanded JSON, wave captures 0–4
 (original, active, restored, committed, diagnostic) and fast/full reports.
 Keep them local. Captures contain rendered IWAD art.
@@ -192,6 +195,14 @@ cycle 100 to 1,000, below the 2 MiB regression threshold. The controller uses
 | 64 | 2.41 | 0.218 | 125 | 0.137 | 117 | 149 | 1,414 |
 | 128 | 4.90 | 0.570 | 247 | 0.171 | 215 | 263 | 2,095 |
 | 256 | 12.51 | 3.170 | 1,197 | 0.231 | 411 | 488 | 2,704 |
+
+The sanitizer pass exposed three pre-existing reads outside arrays. The
+sprite name list now has room for its null terminator. Grazing views of
+short oblique segments use the tangent table modulo its half-turn period
+and unsigned binary angles for sine indexing. These fixes also apply when
+the lab is disabled. The extra layouts request seeds 42 and 2027. At 256
+cells they compiled with fallback seeds 43 and 2029. At 128 cells the
+second request used 2028.
 
 ### Fixed capacities and limits
 

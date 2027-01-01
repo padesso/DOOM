@@ -115,12 +115,12 @@ static void wave(room_t *r)
         cell_t *c = &r->cells[i];
         if (c->portal)
             near = i;
-        if (c->distance[0] == 1)
+        if (c->distance[lab->euclidean] == 1)
             far = i;
-        assert(c->distance[0] >= 0 && c->distance[0] <= 1);
+        assert(c->distance[lab->euclidean] >= 0 && c->distance[lab->euclidean] <= 1);
         c->target = (architecture_t){0, 192 * FRACUNIT, t->flat, t->lid, t->light, t->wall, TALL};
     }
-    assert(far >= 0 && near >= 0 && r->cells[near].distance[0] == 0);
+    assert(far >= 0 && near >= 0 && r->cells[near].distance[lab->euclidean] == 0);
     unsigned before = physical(r);
     for (int i = 0; i <= 280; i++)
     {
@@ -252,35 +252,49 @@ static void snapshot(int index)
     fclose(file);
 }
 
+extern void D_ProcessEvents(void);
+
+static void press(int key)
+{
+    event_t ev = {ev_keydown, key, 0, 0};
+    D_PostEvent(&ev);
+    ev.type = ev_keyup;
+    D_PostEvent(&ev);
+    D_ProcessEvents();
+}
+
 static void controls(void)
 {
     room_t *r = lab->rooms;
-    assert(WFC_Key('v'));
+    press('v');
+    assert(lab->diagnostics);
     for (int i = 0; i < 11; i++)
     {
-        WFC_Key('n');
+        press('n');
+        assert(lab->view == (i + 1) % 11);
         WFC_Frame();
         if (lab->view == 8)
             snapshot(4);
     }
-    WFC_Key('v');
-    assert(WFC_Key('k') && r->paused);
+    press('v');
+    press('k');
+    assert(r->paused);
     int pos = r->position;
     tick();
     assert(pos == r->position);
-    WFC_Key(']');
+    press(']');
     tick();
     assert(r->position > pos);
-    WFC_Key('[');
+    press('[');
     tick();
     assert(r->position == pos);
-    WFC_Key('h');
+    press('h');
     tick();
     assert(!r->paused);
-    WFC_Key('j');
+    press('j');
     tick();
     assert(r->position == pos);
-    WFC_Key('j');
+    press('j');
 }
 
 static void interaction(void)
@@ -420,6 +434,8 @@ int main(int argc, char **argv)
     }
     assert(lab);
     assert(lab->count <= CAP);
+    G_LoadGame("invalid.dsg");
+    assert(gameaction != ga_loadgame);
     unsigned initial = topology();
     mechanical(&lab->rooms[1]);
     wave(&lab->rooms[1]);

@@ -158,9 +158,8 @@ def metadata(world, wad):
     return out + struct.pack("<I", checksum)
 
 
-def generate(iwad, profiles, seed, density, measure=False):
+def generate(iwad, profiles, seed, density, measure=False, dest=GENERATED / "reconstruction"):
     resources = Wad(iwad).resources()
-    dest = GENERATED / "reconstruction"
     dest.mkdir(parents=True, exist_ok=True)
     path = dest / f"rooms-{density}.wad"
     report_path = path.with_suffix(".json")

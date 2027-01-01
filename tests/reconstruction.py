@@ -32,7 +32,9 @@ def corrupt(path):
 
 
 def main():
-    full = sys.argv[1] == "full"
+    mode = sys.argv[1]
+    full = mode == "full"
+    binary = ROOT / ".doomlab" / ("rooms-asan" if mode == "asan" else "rooms")
     iwad = Path(os.getenv("DOOMLAB_IWAD", ROOT / "DOOM.WAD")).resolve()
     wad = Wad(iwad)
     profiles = analysis.analyze(wad, GENERATED / "profiles")
@@ -42,7 +44,7 @@ def main():
 
         def run(path, *options):
             p = subprocess.run(
-                [ROOT / ".doomlab/rooms", iwad, path, "-config", "test.cfg", "-nomusic", *options],
+                [binary, iwad, path, "-config", "test.cfg", "-nomusic", *options],
                 check=False,
                 cwd=temp,
                 env=dict(
@@ -62,7 +64,7 @@ def main():
         for count in (64, 32, 128, 256) if full else (64,):
             path = generate(iwad, profiles, 1993, count, True)
             args = ["-reconstruct"]
-            if full:
+            if full or mode == "asan":
                 args.append("-stress")
             if count == 64:
                 args.append("-capture")
@@ -83,15 +85,21 @@ def main():
             require(any(s.startswith("ROOMS") for s in lines), "engine check missing")
             report[count] = lines
             print("\n".join(lines), flush=True)
+        if mode == "asan":
+            # Short oblique segs in these layouts exercise both half-turn
+            # tangent wrap and unsigned fine-angle indexing in the renderer.
+            for seed in (42, 2027):
+                for count in (32, 64, 128, 256):
+                    path = generate(iwad, profiles, seed, count, dest=temp)
+                    result = run(path, "-reconstruct", "-euclidean", "-jitter", ".17", "-retain")
+                    report[f"{seed}/{count}"] = result.stdout.splitlines()[-1]
         for i in range(5):
             pixels = (temp / f"wave-{i}.raw").read_bytes()
             require(len(set(pixels)) > 8, "blank frame")
             image = Image.frombytes("P", (320, 200), pixels)
             image.putpalette(wad.lumps["PLAYPAL"][:768])
             image.resize((640, 480), Image.Resampling.NEAREST).save(output / f"wave-{i}.png")
-        (output / ("full.json" if full else "fast.json")).write_text(
-            json.dumps(report, indent=2) + "\n"
-        )
+        (output / f"{mode}.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":
