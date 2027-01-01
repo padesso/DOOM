@@ -659,12 +659,14 @@ S_ChangeMusic
 	I_Error("Bad music number %d", musicnum);
         return;
     }
-    music = &S_music[musicnum];
-
 #ifdef USE_SDL2
     if (!I_MusicEnabled())
         return;
+    // DOOM supplies a separate title arrangement for FM playback.
+    if (musicnum == mus_intro && I_MusicMode() != MAC_MIDI && W_CheckNumForName("D_INTROA") >= 0)
+        musicnum = mus_introa;
 #endif
+    music = &S_music[musicnum];
     if (mus_playing == music && I_QrySongPlaying(music->handle))
         return;
 

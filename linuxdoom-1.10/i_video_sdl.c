@@ -4,6 +4,7 @@
 #include "d_main.h"
 #include "hu_stuff.h"
 #include "i_system.h"
+#include "i_sound.h"
 #include "i_video.h"
 #include "m_argv.h"
 #include "v_video.h"
@@ -13,6 +14,7 @@
 #include <SDL.h>
 
 extern int usemouse;
+extern boolean message_dontfuckwithme;
 static SDL_Window *window;
 static SDL_Renderer *renderer;
 static SDL_Texture *texture;
@@ -123,6 +125,17 @@ void I_StartTic(void)
             case SDL_KEYDOWN:
             case SDL_KEYUP:
             {
+                if (input.key.keysym.sym == SDLK_BACKQUOTE && gamestate == GS_LEVEL
+                    && !menuactive && !chat_on && !demoplayback && I_MusicEnabled())
+                {
+                    if (input.type == SDL_KEYDOWN && !input.key.repeat
+                        && !(input.key.keysym.mod & (KMOD_GUI | KMOD_ALT)))
+                    {
+                        players[consoleplayer].message = I_CycleMusicMode();
+                        message_dontfuckwithme = true;
+                    }
+                    break;
+                }
                 event_t key = {input.type == SDL_KEYDOWN ? ev_keydown : ev_keyup,
                                DoomKey(input.key.keysym.sym), 0, 0};
                 if (key.data1 && (!input.key.repeat || menuactive

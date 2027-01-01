@@ -19,7 +19,9 @@ LIBS := $(shell $(SDL_CONFIG) --libs) -framework AudioToolbox
 endif
 O=macos
 VIDEO=i_video_sdl
-MUSIC=$(O)/mus.o $(O)/i_music_macos.o
+MUSIC=$(O)/mus.o $(O)/i_music_macos.o $(O)/music_opl.o $(O)/opl3.o
+vpath opl3.c third_party/nuked-opl3
+$(O)/opl3.o: CFLAGS += -O2
 TARGET=$(O)/doom
 else
 CC=  gcc  # gcc or g++

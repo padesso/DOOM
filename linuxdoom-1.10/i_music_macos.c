@@ -6,6 +6,7 @@
 #include "i_sound.h"
 #include "m_argv.h"
 #include "mus.h"
+#include "music_opl.h"
 #include <AudioToolbox/AudioToolbox.h>
 
 enum { FRAMES_PER_TICK = MUSIC_RATE / 140, RENDER_FRAMES = 512 };
@@ -21,10 +22,26 @@ static float gain;
 static int handle;
 static boolean playing, looping, suspended;
 
-void I_InitMusic(void)
+static boolean fm;
+static music_mode_t mode;
+static float mix[MUSIC_MODES];
+static unsigned fade;
+
+static void SelectMix(void)
+{
+    fade = 0;
+    for (int m = 0; m < MUSIC_MODES; ++m)
+        mix[m] = m == mode;
+}
+
+void I_InitMusic(const void *bank, int length)
 {
     if (M_CheckParm("-nomusic"))
         return;
+    fm = FM_LoadBank(bank, length);
+    mode = fm ? SB16_CLASSIC : MAC_MIDI;
+    if (!fm)
+        fprintf(stderr, "Missing or invalid GENMIDI, FM music unavailable\n");
     AudioComponentDescription description = {
         .componentType = kAudioUnitType_MusicDevice,
         .componentSubType = kAudioUnitSubType_DLSSynth,
@@ -32,12 +49,33 @@ void I_InitMusic(void)
     };
     instrument = AudioComponentFindNext(NULL, &description);
     if (!instrument)
-        fprintf(stderr, "Music disabled: Apple DLS synth unavailable\n");
+        fprintf(stderr, "Apple DLS synth unavailable\n");
 }
 
 int I_MusicEnabled(void)
 {
-    return instrument != NULL;
+    return fm || instrument != NULL;
+}
+
+music_mode_t I_MusicMode(void)
+{
+    return mode;
+}
+
+char *I_CycleMusicMode(void)
+{
+    static char *names[] = {"MUSIC: SB16 CLASSIC", "MUSIC: SB16 ENHANCED", "MUSIC: MAC MIDI"};
+    if (fm)
+    {
+        if (mode == SB16_CLASSIC)
+            mode = SB16_ENHANCED;
+        else if (mode == SB16_ENHANCED && instrument)
+            mode = MAC_MIDI;
+        else
+            mode = SB16_CLASSIC;
+        fade = MUSIC_RATE / 100;
+    }
+    return names[mode];
 }
 
 void I_SetMusicVolume(int volume)
@@ -77,12 +115,13 @@ void I_ShutdownMusic(void)
 {
     I_UnRegisterSong(handle);
     instrument = NULL;
+    fm = false;
 }
 
 int I_RegisterSong(const void *data, int length)
 {
     I_UnRegisterSong(handle);
-    if (!instrument || length <= 0)
+    if (!I_MusicEnabled() || length <= 0)
         return 0;
     count = MUS_Decode(data, (size_t)length, &events);
     if (!count)
@@ -94,13 +133,20 @@ int I_RegisterSong(const void *data, int length)
     return handle;
 }
 
-void I_PlaySong(int song, int loop)
+static void DisableMidi(OSStatus status)
 {
-    if (song != handle || !count)
-        return;
-    // Start with a clean instrument so controllers and tails cannot leak
-    // from the previous score. Looping stays on the same instrument.
-    I_StopSong(song);
+    fprintf(stderr, "Mac MIDI unavailable: Apple DLS error %d\n", (int)status);
+    CloseSynth();
+    instrument = NULL;
+    if (!fm)
+        playing = false;
+    else if (mode == MAC_MIDI)
+        mode = SB16_CLASSIC;
+    SelectMix();
+}
+
+static void StartMidi(void)
+{
     AudioStreamBasicDescription format = {
         .mSampleRate = MUSIC_RATE,
         .mFormatID = kAudioFormatLinearPCM,
@@ -116,12 +162,22 @@ void I_PlaySong(int song, int loop)
     if (!status)
         status = AudioUnitInitialize(synth);
     if (status)
-    {
-        fprintf(stderr, "Cannot start Apple DLS synth (%d)\n", (int)status);
-        CloseSynth();
-        return;
-    }
+        DisableMidi(status);
     sample_time = 0;
+}
+
+void I_PlaySong(int song, int loop)
+{
+    if (song != handle || !count)
+        return;
+    I_StopSong(song);
+    if (fm)
+        FM_Reset();
+    if (instrument)
+        StartMidi();
+    if (!I_MusicEnabled())
+        return;
+    SelectMix();
     remaining = next_event = 0;
     looping = loop != 0;
     playing = true;
@@ -144,16 +200,28 @@ int I_QrySongPlaying(int song)
     return song == handle && playing;
 }
 
-static OSStatus AdvanceScore(void)
+static void SendEvent(uint8_t status, uint8_t key, uint8_t value)
 {
-    while (!remaining)
+    if (fm)
+        FM_Event(status, key, value);
+    if (synth)
+    {
+        OSStatus error = MusicDeviceMIDIEvent(synth, status, key, value, 0);
+        if (error)
+            DisableMidi(error);
+    }
+}
+
+static void AdvanceScore(void)
+{
+    while (playing && !remaining)
     {
         if (next_event == count)
         {
             if (!looping)
             {
                 playing = false;
-                return noErr;
+                return;
             }
             next_event = 0;
             // Release sustained voices and reset channel state before a loop.
@@ -163,60 +231,72 @@ static OSStatus AdvanceScore(void)
             };
             for (int ch = 0; ch < 16; ++ch)
                 for (size_t i = 0; i < sizeof(reset)/sizeof(reset[0]); ++i)
-                {
-                    OSStatus status = MusicDeviceMIDIEvent(synth, reset[i][0] | ch,
-                                                           reset[i][1], reset[i][2], 0);
-                    if (status)
-                        return status;
-                }
+                    SendEvent(reset[i][0] | ch, reset[i][1], reset[i][2]);
         }
         const mus_event_t *event = &events[next_event++];
         if (event->status)
-        {
-            OSStatus status = MusicDeviceMIDIEvent(synth, event->status,
-                                                   event->data1, event->data2, 0);
-            if (status)
-                return status;
-        }
+            SendEvent(event->status, event->data1, event->data2);
         remaining = (uint64_t)event->ticks * FRAMES_PER_TICK;
     }
-    return noErr;
+}
+
+static void RenderMidi(float *left, float *right, unsigned n)
+{
+    struct { UInt32 count; AudioBuffer channels[2]; } buffers = {
+        2, {{1, n * sizeof(float), left}, {1, n * sizeof(float), right}}
+    };
+    AudioTimeStamp time = {.mSampleTime = sample_time, .mFlags = kAudioTimeStampSampleTimeValid};
+    AudioUnitRenderActionFlags flags = 0;
+    OSStatus status = AudioUnitRender(synth, &flags, &time, 0, n, (AudioBufferList *)&buffers);
+    if (status)
+        DisableMidi(status);
+    sample_time += n;
 }
 
 void I_MixMusic(float *stereo, unsigned frames)
 {
     float left[RENDER_FRAMES], right[RENDER_FRAMES];
+    int16_t classic[2 * RENDER_FRAMES], enhanced[2 * RENDER_FRAMES];
     if (!frames || !playing || suspended)
         return;
-    // Process a possible end marker even at an exact output-buffer boundary.
-    OSStatus status = AdvanceScore();
-    while (!status && playing && frames)
+    AdvanceScore();
+    while (playing && frames)
     {
         unsigned n = frames < RENDER_FRAMES ? frames : RENDER_FRAMES;
         if (remaining < n)
             n = (unsigned)remaining;
 
-        struct { UInt32 count; AudioBuffer channels[2]; } buffers = {
-            2, {{1, n * sizeof(float), left}, {1, n * sizeof(float), right}}
-        };
-        AudioTimeStamp time = {.mSampleTime = sample_time, .mFlags = kAudioTimeStampSampleTimeValid};
-        AudioUnitRenderActionFlags flags = 0;
-        status = AudioUnitRender(synth, &flags, &time, 0, n, (AudioBufferList *)&buffers);
-        if (status)
-            break;
+        // Keep held notes, release tails and controller state in sync even
+        // on the muted synths. A 10 ms crossfade also handles rapid presses.
+        if (fm)
+            FM_Render(classic, enhanced, n);
+        if (synth)
+            RenderMidi(left, right, n);
         for (unsigned i = 0; i < n; ++i)
         {
-            *stereo++ += gain * left[i];
-            *stereo++ += gain * right[i];
+            if (fade)
+            {
+                for (int m = 0; m < MUSIC_MODES; ++m)
+                    mix[m] += ((m == mode) - mix[m]) / fade;
+                --fade;
+            }
+            float l = synth ? mix[MAC_MIDI] * left[i] : 0;
+            float r = synth ? mix[MAC_MIDI] * right[i] : 0;
+            if (fm)
+            {
+                // Match DLS approximately. Hard-panned OPL3 voices put
+                // less energy in the stereo mix than dual-mono OPL2.
+                float mono = 2.0f * mix[SB16_CLASSIC] * classic[2*i];
+                float wide = 2.5f * mix[SB16_ENHANCED];
+                l += (mono + wide * enhanced[2*i]) / 32768.0f;
+                r += (mono + wide * enhanced[2*i+1]) / 32768.0f;
+            }
+            *stereo++ += gain * l;
+            *stereo++ += gain * r;
         }
-        sample_time += n;
         remaining -= n;
         frames -= n;
-        status = AdvanceScore();
-    }
-    if (status)
-    {
-        fprintf(stderr, "Stopping music: Apple DLS error %d\n", (int)status);
-        I_StopSong(handle);
+        // Process end markers even at an exact output-buffer boundary.
+        AdvanceScore();
     }
 }

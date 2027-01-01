@@ -37,12 +37,14 @@ static void WriteFixture(void)
     };
     static const byte palette[768] = {[42 * 3] = 255};
     static const byte sound[9] = {3,0,17,43,1,0,0,0,200};
+    static const byte bank[8 + 175 * 36] = "#OPL_II#";
     // One tick of silence to exercise the game's song selection and lifetime.
     static const byte score[] = {'M','U','S',26, 3,0, 16,0, 0,0,0,0,0,0,0,0, 0xd0,1,0x60};
     static const struct { char name[8]; const byte *data; int size; } lumps[] = {
         {"PNAMES", names, sizeof(names)}, {"TEST", patch, sizeof(patch)},
         {"TEXTURE1", texture, sizeof(texture)}, {"PLAYPAL", palette, sizeof(palette)},
         {"COLORMAP", palette, 256}, {"DSPISTOL", sound, sizeof(sound)},
+        {"GENMIDI", bank, sizeof(bank)}, {"D_INTROA", score, sizeof(score)},
         {"D_INTRO", score, sizeof(score)}, {"D_E1M1", score, sizeof(score)},
         {"S_START"}, {"S_END"}, {"F_START"}, {"F_END"}
     };
@@ -137,22 +139,62 @@ static void CheckMusic(void)
 {
     float output[1024] = {0};
     S_StartMusic(mus_intro);
-    assert(I_QrySongPlaying(S_music[mus_intro].handle));
+    assert(I_QrySongPlaying(S_music[mus_introa].handle));
     S_PauseSound();
     I_MixMusic(output, 512);
-    assert(I_QrySongPlaying(S_music[mus_intro].handle));
+    assert(I_QrySongPlaying(S_music[mus_introa].handle));
     S_ResumeSound();
     I_MixMusic(output, 512);
     S_UpdateSounds(NULL);
-    assert(!S_music[mus_intro].data);
+    assert(!S_music[mus_introa].data);
 
     S_ChangeMusic(mus_e1m1, true);
     I_MixMusic(output, 512);
     assert(I_QrySongPlaying(S_music[mus_e1m1].handle));
     S_ChangeMusic(mus_intro, false);
-    assert(!S_music[mus_e1m1].data && S_music[mus_intro].data);
+    assert(!S_music[mus_e1m1].data && S_music[mus_introa].data);
     S_StopMusic();
-    assert(!S_music[mus_intro].data);
+    assert(!S_music[mus_introa].data);
+    I_CycleMusicMode();
+    I_CycleMusicMode();
+    S_StartMusic(mus_intro);
+    assert(S_music[mus_intro].data && !S_music[mus_introa].data);
+    S_StopMusic();
+    I_CycleMusicMode();
+}
+
+static void CheckMusicKey(void)
+{
+    SDL_Event key = {.type = SDL_KEYDOWN};
+    key.key.keysym.sym = SDLK_BACKQUOTE;
+    gamestate = GS_LEVEL;
+    S_ChangeMusic(mus_e1m1, true);
+    int song = S_music[mus_e1m1].handle;
+    assert(I_MusicMode() == SB16_CLASSIC);
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    assert(I_MusicMode() == SB16_ENHANCED);
+    assert(!strcmp(players[consoleplayer].message, "MUSIC: SB16 ENHANCED"));
+    key.key.repeat = 1;
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    key.key.repeat = 0;
+    menuactive = true;
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    menuactive = false;
+    chat_on = true;
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    chat_on = false;
+    assert(I_MusicMode() == SB16_ENHANCED);
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    assert(I_MusicMode() == MAC_MIDI);
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    assert(I_MusicMode() == SB16_CLASSIC && I_QrySongPlaying(song));
+    S_StopMusic();
 }
 
 static void CheckPositionalSound(void)
@@ -261,6 +303,7 @@ int main(int argc, char **argv)
     I_StartTic();
     assert(eventhead == before + 1 && events[before].data1 == KEY_BACKSPACE);
     chat_on = false;
+    CheckMusicKey();
     Z_CheckHeap();
     I_ShutdownMusic();
     I_ShutdownSound();

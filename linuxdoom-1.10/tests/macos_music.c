@@ -2,6 +2,7 @@
 #include "i_sound.h"
 #include "m_argv.h"
 #include "mus.h"
+#include "music_opl.h"
 
 #include <assert.h>
 #include <math.h>
@@ -68,11 +69,115 @@ static float Render(unsigned frames)
     return peak;
 }
 
+static int Peak(const int16_t *samples, int count)
+{
+    int peak = 0;
+    for (int i = 0; i < count; ++i)
+        if (abs(samples[i]) > peak)
+            peak = abs(samples[i]);
+    return peak;
+}
+
+static void CheckPolyphony(void)
+{
+    // Fill the remaining slots with very quiet notes. The lower-priority
+    // sine tone should be stolen on the 10th and 19th notes respectively.
+    int16_t mono[4096], stereo[4096];
+    FM_Reset();
+    FM_Event(0x98, 60, 120);
+    for (int i = 1; i <= 18; ++i)
+    {
+        FM_Event(0x90, i, 1);
+        if (i == 8 || i == 9 || i == 17 || i == 18)
+        {
+            FM_Render(mono, stereo, 2048);
+            assert((Peak(mono + 2048, 2048) > 500) == (i < 9));
+            assert((Peak(stereo + 2048, 2048) > 500) == (i < 18));
+        }
+    }
+}
+
+// A single synthetic sine patch. Pan the channel left to distinguish
+// compatibility mode from OPL3 while the very same note is held.
+static void CheckModes(void)
+{
+    byte bank[8 + 175 * 36] = "#OPL_II#";
+    bank[8 + 4 + 5] = 63;
+    bank[8 + 4 + 7] = 0x21;
+    bank[8 + 4 + 8] = 0xf0;
+    bank[8 + 4 + 9] = 0x0f;
+    const byte panned[] = {
+        'M','U','S',26, 10,0, 16,0, 1,0, 0,0, 0,0, 0,0,
+        0x40,4,0, 0x90, 60 | 128, 120, 35, 0, 60, 0x60
+    };
+    I_InitMusic(bank, sizeof(bank) - 1);
+    assert(I_MusicMode() == MAC_MIDI);
+    I_ShutdownMusic();
+    bank[0] = 0;
+    I_InitMusic(bank, sizeof(bank));
+    assert(I_MusicMode() == MAC_MIDI);
+    I_ShutdownMusic();
+    bank[0] = '#';
+    I_InitMusic(bank, sizeof(bank));
+    CheckPolyphony();
+    memset(bank, 0, sizeof(bank)); // Simulate a discarded WAD cache entry.
+    assert(I_MusicMode() == SB16_CLASSIC);
+    I_SetMusicVolume(15);
+    int song = I_RegisterSong(panned, sizeof(panned));
+    assert(song);
+    I_PlaySong(song, 0);
+    float out[4096] = {0};
+    I_MixMusic(out, 2048);
+    float peak = 0;
+    for (int i = 0; i < 2048; ++i)
+    {
+        assert(out[2*i] == out[2*i+1]);
+        peak = fmaxf(peak, fabsf(out[2*i]));
+    }
+    assert(peak > 0.01f);
+
+    I_PauseSong(song);
+    I_CycleMusicMode();
+    assert(I_MusicMode() == SB16_ENHANCED && Render(2048) == 0);
+    I_ResumeSong(song);
+    memset(out, 0, sizeof(out));
+    I_MixMusic(out, 2048);
+    peak = 0;
+    for (int i = 512; i < 2048; ++i) // Past the crossfade.
+    {
+        assert(out[2*i+1] == 0);
+        peak = fmaxf(peak, fabsf(out[2*i]));
+    }
+    assert(peak > 0.01f);
+    I_CycleMusicMode();
+    assert(I_MusicMode() == MAC_MIDI);
+    Render(512);
+    assert(Render(2048) > 0);
+    I_CycleMusicMode();
+    assert(I_MusicMode() == SB16_CLASSIC);
+    assert(Render(MUSIC_RATE / 4 - 3 * 2048 - 512 - 1) > 0);
+    assert(I_QrySongPlaying(song));
+    Render(1);
+    assert(!I_QrySongPlaying(song));
+
+    I_CycleMusicMode();
+    I_PlaySong(song, 1);
+    assert(I_MusicMode() == SB16_ENHANCED);
+    I_SetMusicVolume(0);
+    assert(Render(MUSIC_RATE / 2) == 0 && I_QrySongPlaying(song));
+    I_SetMusicVolume(15);
+    assert(Render(2048) > 0);
+    I_ShutdownMusic();
+}
+
 int main(void)
 {
     CheckDecoder();
-    I_InitMusic();
-    assert(I_MusicEnabled());
+    CheckModes();
+    I_InitMusic(NULL, 0);
+    assert(I_MusicEnabled() && I_MusicMode() == MAC_MIDI);
+    I_CycleMusicMode();
+    assert(I_MusicMode() == MAC_MIDI);
     I_SetMusicVolume(15);
     int song = I_RegisterSong(tone, sizeof(tone));
     assert(song);
@@ -98,7 +203,7 @@ int main(void)
     char *args[] = {"doom", "-nomusic"};
     myargc = 2;
     myargv = args;
-    I_InitMusic();
+    I_InitMusic(NULL, 0);
     assert(!I_MusicEnabled() && !I_RegisterSong(tone, sizeof(tone)));
     I_ShutdownMusic();
     puts("Mac music tests passed");

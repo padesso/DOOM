@@ -40,11 +40,27 @@ struct layout, so keep them separate from saves made by other builds.
 
 ## Music on macOS
 
-The engine reads the original [MUS scores](https://moddingwiki.shikadi.net/wiki/MUS_Format)
-directly from your WAD. Apple's built-in DLS synthesizer supplies the General MIDI
-instruments, so the timbre can differ from a DOS sound card. No extra sound bank
-or extracted music files are required.
+Press **backtick** (`` ` ``, below Esc) during gameplay to cycle through
+the three modes. The HUD shows the new mode. A short crossfade keeps the
+current song in time, including held notes.
+
+| Mode | Sound |
+| --- | --- |
+| **SB16 Classic** (startup default) | Nine FM voices, OPL2-compatible mono |
+| **SB16 Enhanced** | Eighteen OPL3 voices with left, center and right panning |
+| **Mac MIDI** | Apple's built-in DLS General MIDI synthesizer |
+
+The selection lasts until you quit. The engine reads [MUS scores](https://moddingwiki.shikadi.net/wiki/MUS_Format)
+and the FM instrument bank (`GENMIDI`) directly from your WAD. The FM modes
+use the alternate title score (`D_INTROA`) when present. Mac MIDI is the
+fallback if the bank is missing, truncated or has a different header.
+No separate music files are needed.
 
 Use **Options → Sound Volume** to adjust music independently of sound effects.
-Launch with `-nomusic` to disable the synth. Missing or unsupported music (such as
-MIDI replacements in custom WADs) is skipped. Treat WADs and saves as trusted input.
+Launch with `-nomusic` to disable music. Missing or unsupported scores (such as
+MIDI replacements in custom WADs) are skipped. Treat WADs and saves as trusted input.
+
+The Mac build includes [Nuked OPL3 1.8](https://github.com/nukeykt/Nuked-OPL3/tree/267ec689abd2792469698a85bec1ebb4d57254ce),
+© 2013–2020 Nuke.YKT, under [LGPL 2.1 or later](linuxdoom-1.10/third_party/nuked-opl3/LICENSE).
+The FM driver uses [Chocolate DOOM's OPL implementation](https://github.com/chocolate-doom/chocolate-doom/blob/17ec6052eec645601baa2f921b56a96d4aa5aa73/src/i_oplmusic.c)
+as a reference. Pitch, dynamics and voice allocation approximate the DOS driver.

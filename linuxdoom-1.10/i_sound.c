@@ -821,7 +821,9 @@ I_InitSound()
       device = SDL_OpenAudioDevice(NULL, 0, &spec, NULL, 0);
   if (device)
   {
-      I_InitMusic();
+      int bank = M_CheckParm("-nomusic") ? -1 : W_CheckNumForName("GENMIDI");
+      I_InitMusic(bank < 0 ? NULL : W_CacheLumpNum(bank, PU_CACHE),
+                  bank < 0 ? 0 : W_LumpLength(bank));
       SDL_PauseAudioDevice(device, 0);
   }
   else
