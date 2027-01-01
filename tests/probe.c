@@ -1,6 +1,7 @@
 // Standalone main linked with the unmodified Mac game objects.
 // Read commands from stdin. T resets a route, M walks it, V samples a view.
 #include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 #include <time.h>
 #include "doomdef.h"
@@ -26,7 +27,7 @@ extern void D_CheckNetGame(void);
 extern void R_ExecuteSetViewSize(void);
 extern visplane_t visplanes[], *lastvisplane;
 extern short openings[];
-static int frames, moves, planes, draws, slots;
+static int frames, planes, draws, slots;
 static clock_t elapsed;
 
 static int render(player_t *player, int label)
@@ -56,14 +57,14 @@ static int render(player_t *player, int label)
     return 0;
 }
 
-int main(int argc, char **argv)
+static void setup(int argc, char **argv)
 {
-    if (argc < 3) return 2;
+
     myargc = argc;
     myargv = argv;
     gamemode = retail;
     D_AddFile(argv[1]);
-    D_AddFile(argv[2]);
+    if (strcmp(argv[2], "-")) D_AddFile(argv[2]);
     V_Init();
     M_LoadDefaults();
     Z_Init();
@@ -79,6 +80,14 @@ int main(int argc, char **argv)
     G_InitNew(sk_medium,1,1);
     R_SetViewSize(11, 0);
     R_ExecuteSetViewSize();
+}
+#ifdef ROOM_TEST
+#include "rooms.c"
+#else
+int main(int argc, char **argv)
+{
+    if (argc < 3) return 2;
+    setup(argc, argv);
     player_t *player = &players[0];
     mobj_t *mo = player->mo;
     // Exercise actual acceleration, friction and floor motion from spawn
@@ -92,6 +101,7 @@ int main(int argc, char **argv)
     }
     player->cmd.forwardmove = 0;
     mo->momx = mo->momy = mo->momz = 0;
+    int moves = 0;
     char op;
     int x, y, label;
     while (scanf(" %c %d %d %d", &op, &x, &y, &label) == 4) {
@@ -124,3 +134,4 @@ int main(int argc, char **argv)
            1000.0 * elapsed / CLOCKS_PER_SEC);
     return 0;
 }
+#endif

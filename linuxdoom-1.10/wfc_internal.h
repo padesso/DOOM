@@ -1,0 +1,85 @@
+#ifndef WFC_INTERNAL_H
+#define WFC_INTERNAL_H
+#include "doomdef.h"
+#include "doomstat.h"
+#include "p_local.h"
+#include "r_state.h"
+#include "wfc.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum
+{
+    CAP = 256,
+    DEGREE = 24,
+    PROFILES = 6
+};
+typedef enum
+{
+    OPEN,
+    SOLID,
+    PILLAR,
+    PLATFORM,
+    ELEVATED,
+    RECESSED,
+    LIQUID,
+    LOW,
+    TALL,
+    CATHEDRAL,
+    ROLES
+} role_t;
+typedef struct
+{
+    fixed_t floor, ceiling;
+    short flat, lid, light, wall, role;
+} architecture_t;
+typedef struct
+{
+    char name[5];
+    int light, rise, mass, flat, lid, alt, liquid, wall, accent;
+} theme_t;
+typedef struct
+{
+    sector_t *sector;
+    architecture_t original, target, current, next;
+    double x, y, area, perimeter, distance[2], progress;
+    int degree, neighbor[DEGREE];
+    boolean lane, portal, reachable;
+    unsigned mask;
+    double entropy;
+} cell_t;
+typedef enum
+{
+    STABLE,
+    RELEASED,
+    SOLVING,
+    VALIDATING,
+    RECONSTRUCTING,
+    RESTORING,
+    COMMITTED
+} phase_t;
+typedef struct
+{
+    cell_t *cells;
+    int index, profile, nextProfile, selection;
+    unsigned seed, targetSeed;
+    phase_t phase;
+    boolean occupied, valid, paused, blocked;
+    int active;
+    double progress;
+} room_t;
+typedef struct
+{
+    int count;
+    theme_t themes[PROFILES];
+    room_t rooms[2];
+    cell_t cells[2 * CAP + 3];
+    int owner[2 * CAP + 3];
+    double width, jitter;
+    boolean euclidean, dark;
+} lab_t;
+extern lab_t *lab;
+boolean WFC_Apply(room_t *r);
+#endif
