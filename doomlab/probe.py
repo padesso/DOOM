@@ -41,6 +41,7 @@ def run(world, iwad, path, dest=None):
                 Path(path).resolve(),
                 "-config",
                 "probe.cfg",
+                "-nomusic",
             ],
             input="\n".join(commands(world)) + "\n",
             check=False,

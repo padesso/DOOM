@@ -125,12 +125,13 @@ The node builder and engine are separate processes.
 `./check-lab.sh full` also runs the original Mac smoke test, probes seeds
 42 and 2027 in all modes, then regenerates and probes both policies for 1993.
 The probe is an optional separate main linked to the same unmodified engine
-objects. It resets at the beginning of each route, uses P_TryMove in steps of
+objects. It walks forward from spawn for 35 game ticks and requires at least
+64 units of progress. For the full network it resets at the beginning of each route, uses P_TryMove in steps of
 at most eight units, settles to the floor, walks both directions, invokes
 P_UseLines at the exit and requires ga_completed. It renders eight headings at
 room centers and selected points along passages. Frame CPU time excludes
 display, event processing and simulation. These samples cannot prove every
-view safe or reproduce human input, momentum, sliding, gravity or save loading.
+view safe or reproduce human input, all physics along routes or save loading.
 
 | Source | Constraint in this port | Lab treatment |
 |---|---|---|

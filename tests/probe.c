@@ -13,6 +13,7 @@
 #include "m_menu.h"
 #include "m_misc.h"
 #include "p_setup.h"
+#include "p_tick.h"
 #include "p_local.h"
 #include "r_local.h"
 #include "s_sound.h"
@@ -80,6 +81,17 @@ int main(int argc, char **argv)
     R_ExecuteSetViewSize();
     player_t *player = &players[0];
     mobj_t *mo = player->mo;
+    // Exercise actual acceleration, friction and floor motion from spawn
+    // before switching to controlled samples along the route centerlines.
+    fixed_t start_y = mo->y;
+    player->cmd.forwardmove = 0x19;  // walking speed in g_game.c
+    for (int i = 0; i < 35; ++i) P_Ticker();
+    if (mo->y - start_y < 64 * FRACUNIT) {
+        fprintf(stderr, "Player could not walk north from spawn\n");
+        return 7;
+    }
+    player->cmd.forwardmove = 0;
+    mo->momx = mo->momy = mo->momz = 0;
     char op;
     int x, y, label;
     while (scanf(" %c %d %d %d", &op, &x, &y, &label) == 4) {
@@ -107,6 +119,7 @@ int main(int argc, char **argv)
         } else return 6;
         mo->z = mo->floorz;
     }
+    if (gameaction != ga_completed || !moves || !frames) return 8;
     printf("\nPROBE %d %d %d %d %d %.3f\n",moves,frames,planes,draws,slots,
            1000.0 * elapsed / CLOCKS_PER_SEC);
     return 0;
