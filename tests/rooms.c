@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <sys/resource.h>
 #include "wfc_internal.h"
+#include "i_video.h"
 static unsigned checksum(unsigned h, const void *data, size_t len)
 {
     const byte *p = data;
@@ -263,9 +264,48 @@ static void press(int key)
     D_ProcessEvents();
 }
 
+extern int key_strafeleft;
+extern void D_Display(void);
+static void displayTest(void)
+{
+    I_InitGraphics();
+    singletics = true;
+    gametic = 1;
+    wipegamestate = GS_LEVEL;
+    R_SetViewSize(8, 0);
+    for (int i = 0; i < 5; i++)
+        D_Display();
+    unsigned border = checksum(1, screens[0], SCREENWIDTH * 12);
+    unsigned status = checksum(1, screens[0] + SCREENWIDTH * 168, SCREENWIDTH * 32);
+    press('n');
+    D_Display();
+    assert(border != checksum(1, screens[0], SCREENWIDTH * 12));
+    press('v');
+    D_Display();
+    assert(border == checksum(1, screens[0], SCREENWIDTH * 12));
+    assert(status == checksum(1, screens[0] + SCREENWIDTH * 168, SCREENWIDTH * 32));
+    I_ShutdownGraphics();
+}
+
 static void controls(void)
 {
     room_t *r = lab->rooms;
+    int speed = lab->speed;
+    press(',');
+    assert(lab->speed == speed);
+    press('z');
+    assert(lab->speed == speed / 2);
+    press('x');
+    assert(lab->speed == speed);
+    int saved = key_strafeleft;
+    key_strafeleft = 'v';
+    press('v');
+    assert(!lab->diagnostics);
+    key_strafeleft = saved;
+    demorecording = true;
+    press('v');
+    demorecording = false;
+    assert(!lab->diagnostics);
     press('v');
     assert(lab->diagnostics);
     for (int i = 0; i < 11; i++)
@@ -434,6 +474,8 @@ int main(int argc, char **argv)
     }
     assert(lab);
     assert(lab->count <= CAP);
+    for (int i = 0; i < PROFILES; i++)
+        assert(lab->themes[i].lid != skyflatnum);
     G_LoadGame("invalid.dsg");
     assert(gameaction != ga_loadgame);
     unsigned initial = topology();
@@ -442,6 +484,7 @@ int main(int argc, char **argv)
     solverTests(lab->rooms + 1);
     interaction();
     cycles(M_CheckParm("-stress") ? 1000 : 10, initial);
+    displayTest();
     assert(initial == topology());
     printf("ROOMS %d frames %d planes %d walls %d slots %d\n", lab->count, frames, planes, draws,
            slots);

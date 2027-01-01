@@ -216,11 +216,11 @@ int WFC_Key(int key)
             r->phase = r->step > 0 ? RECONSTRUCTING : RESTORING;
         }
         break;
-    case ',':
+    case 'z':
         if (lab->speed > 1)
             lab->speed /= 2;
         break;
-    case '.':
+    case 'x':
         if (lab->speed < 16)
             lab->speed *= 2;
         break;

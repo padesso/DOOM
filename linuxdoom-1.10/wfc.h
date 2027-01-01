@@ -7,5 +7,5 @@ int WFC_Active(void);
 void WFC_Load(int map);
 void WFC_Tick(void);
 int WFC_Key(int key);
-void WFC_Frame(void);
+int WFC_Frame(void);
 #endif

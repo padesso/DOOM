@@ -52,13 +52,13 @@ static boolean theme(theme_t *t, const byte *p)
             *out[i] = id;
         }
     }
-    return true;
+    return t->lid != skyflatnum;
 }
 
 static boolean geometry(cell_t *c, int room)
 {
     sector_t *s = c->sector;
-    if (s->special || s->tag || s->specialdata || s->linecount < 3)
+    if (s->ceilingpic == skyflatnum || s->special || s->tag || s->specialdata || s->linecount < 3)
         return false;
     double sum = 0;
     for (int k = 0; k < s->linecount; k++)

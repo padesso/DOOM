@@ -25,6 +25,10 @@ def themes(profiles, walls):
     for key in ("E1M1", "E2M2", "E3M3", "E1M7", "E2M6", "E3M5"):
         p = profiles[key]
         pal = palette(p, walls, used)
+        # The sky-to-sky hack hides the upper wall of a closed cell.
+        pal["ceiling"] = next(
+            (flat for flat in p["materials"]["ceiling"] if flat != "F_SKY1"), pal["floor"]
+        )
         pal["liquid"] = pal["liquid"] or "FWATER1"
         pal["light"] = min(208, max(144, round(p["measured"]["light"]["median"] / 16) * 16))
         pal["rise"] = min(12, max(8, round(p["inferred"]["step_rises"].get("median", 8))))

@@ -177,7 +177,7 @@ R_ClipSolidWallSegment
     }
     
 
-    while (next++ != newend)
+    while (++next != newend)
     {
 	// Remove a post.
 	*++start = *next;

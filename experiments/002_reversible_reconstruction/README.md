@@ -40,6 +40,8 @@ disabled under `-reconstruct` because vanilla saves omit both endpoints.
 
 Function keys, screen size, menus and the Tab automap retain their bindings.
 The following controls apply in the experimental first-person view.
+Configured gameplay keys take precedence. Demo recording and playback
+ignore lab shortcuts.
 
 | Keys | Action |
 |---|---|
@@ -47,7 +49,7 @@ The following controls apply in the experimental first-person view.
 | G / O | Generate from stable state / generate with a new seed offset |
 | H / J / K | Start or resume forward / reverse / pause or resume |
 | [ / ] | Step back / forward at the current speed |
-| , / . | Halve / double speed between 0.25× and 4× |
+| Z / X | Halve / double speed between 0.25× and 4× |
 | P / Y | Restore the current original / restore and replay the pending target |
 | B / L | Switch graph vs direct distance at rest / toggle the lighting envelope |
 | V / N | Toggle diagnostics / advance overhead view |
@@ -99,7 +101,8 @@ quantization, orientation, shared edge splitting, offline ZDBSP, BLOCKMAP
 coverage, BSP checks and final sidedef-to-sector reconciliation. It omits the
 exit panel. Shared lines have flag 4, empty middles and full upper and lower
 walls. Exteriors have flag 1. Each sector owns a uniform wall assignment.
-The generator checks coverage and a buffered route between both centers.
+Sky ceilings are excluded because adjacent sky sectors suppress the upper
+wall of a closed cell. The generator checks coverage and a buffered route between both centers.
 
 **DLAB002.** The versioned lump follows the ten classic map lumps. All integers
 are little endian. It contains no art. The JSON beside the PWAD expands the
@@ -191,10 +194,10 @@ cycle 100 to 1,000, below the 2 MiB regression threshold. The controller uses
 
 | Cells per room | Tick µs | Solve ms | Retries | Render ms | Peak planes | Peak drawsegs | Opening shorts |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 32 | 1.35 | 0.127 | 45 | 0.120 | 66 | 81 | 979 |
-| 64 | 2.41 | 0.218 | 125 | 0.137 | 117 | 149 | 1,414 |
-| 128 | 4.90 | 0.570 | 247 | 0.171 | 215 | 263 | 2,095 |
-| 256 | 12.51 | 3.170 | 1,197 | 0.231 | 411 | 488 | 2,704 |
+| 32 | 1.32 | 0.123 | 45 | 0.119 | 64 | 81 | 979 |
+| 64 | 2.38 | 0.217 | 125 | 0.138 | 95 | 149 | 1,414 |
+| 128 | 4.77 | 0.562 | 247 | 0.170 | 175 | 263 | 2,095 |
+| 256 | 12.28 | 3.146 | 1,197 | 0.228 | 328 | 488 | 2,704 |
 
 The sanitizer pass exposed three pre-existing reads outside arrays. The
 sprite name list now has room for its null terminator. Grazing views of

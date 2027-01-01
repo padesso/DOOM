@@ -49,6 +49,7 @@ def run(world, iwad, path, dest=None):
                 "-config",
                 "probe.cfg",
                 "-nomusic",
+                *(["-reconstruct"] if world.get("format") == "doomlab-002" else []),
             ],
             input="\n".join(commands(world)) + "\n",
             check=False,

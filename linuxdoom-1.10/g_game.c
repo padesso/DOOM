@@ -33,6 +33,7 @@ rcsid[] = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 #include "z_zone.h"
 #include "f_finale.h"
 #include "m_argv.h"
+#include "wfc.h"
 #include "m_misc.h"
 #include "m_menu.h"
 #include "m_random.h"
@@ -502,6 +503,18 @@ void G_DoLoadLevel (void)
 // 
 boolean G_Responder (event_t* ev) 
 { 
+    // Lab commands are not part of a demo ticcmd. Configured gameplay
+    // bindings take precedence, including custom movement layouts.
+    if (WFC_Active() && gamestate == GS_LEVEL && !menuactive && !automapactive
+        && !demorecording && !demoplayback && ev->type == ev_keydown)
+    {
+        int k = ev->data1;
+        if (k != key_up && k != key_down && k != key_left && k != key_right
+            && k != key_strafeleft && k != key_straferight && k != key_strafe
+            && k != key_speed && k != key_use && k != key_fire && WFC_Key(k))
+            return true;
+    }
+
     // allow spy mode changes even during the demo
     if (gamestate == GS_LEVEL && ev->type == ev_keydown 
 	&& ev->data1 == KEY_F12 && (singledemo || !deathmatch) )

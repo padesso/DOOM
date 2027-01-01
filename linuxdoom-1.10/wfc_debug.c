@@ -118,10 +118,10 @@ static void diagram(room_t *r)
     segment(56, 177, 112, 177, GREEN);
     label(4, 184, "N VIEW   U ROOM   V EXIT");
 }
-void WFC_Frame(void)
+int WFC_Frame(void)
 {
     if (!lab || !lab->diagnostics)
-        return;
+        return 0;
     static const char *phases[] = {"STABLE",  "RELEASED",  "SOLVING",  "VALIDATING",
                                    "BUILD +", "RESTORE -", "COMMITTED"};
     static int frames, start, fps;
@@ -155,4 +155,5 @@ void WFC_Frame(void)
     label(x, 147, "FLOOR %.0f%%", v->connected);
     if (v->failure)
         label(x, 159, "%s", v->failure);
+    return 1;
 }

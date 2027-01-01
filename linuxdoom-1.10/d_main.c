@@ -173,9 +173,6 @@ void D_ProcessEvents (void)
 	ev = &events[eventtail];
 	if (M_Responder (ev))
 	    continue;               // menu ate the event
-        if (gamestate == GS_LEVEL && !menuactive && !automapactive
-            && ev->type == ev_keydown && WFC_Key(ev->data1))
-            continue;
 	G_Responder (ev);
     }
 }
@@ -213,7 +210,13 @@ void D_Display (void)
     if (nodrawers)
 	return;                    // for comparative timing / profiling
 		
-    redrawsbar = false;
+    // A lab diagram can cover the border and status bar. Restore both
+    // even on the first frame after the user hides diagnostics.
+    static boolean labdrawn = false;
+    redrawsbar = labdrawn;
+    if (labdrawn)
+        borderdrawcount = 3;
+    labdrawn = false;
     
     // change the view size if needed
     if (setsizeneeded)
@@ -317,7 +320,7 @@ void D_Display (void)
 
     // menus go directly to the screen
     if (gamestate == GS_LEVEL && !menuactive && !automapactive && gametic)
-        WFC_Frame();
+        labdrawn = WFC_Frame();
     M_Drawer ();          // menu is drawn even on top of everything
     NetUpdate ();         // send out any new accumulation
 

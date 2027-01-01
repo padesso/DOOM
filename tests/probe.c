@@ -88,6 +88,7 @@ int main(int argc, char **argv)
 {
     if (argc < 3) return 2;
     setup(argc, argv);
+    if (M_CheckParm("-reconstruct") && !WFC_Active()) return 9;
     player_t *player = &players[0];
     mobj_t *mo = player->mo;
     // Exercise actual acceleration, friction and floor motion from spawn
