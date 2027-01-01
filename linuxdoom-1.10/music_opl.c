@@ -12,7 +12,7 @@ static uint8_t bank[128 + 47][PATCH_SIZE];
 
 typedef struct
 {
-    int program, volume, pan, bend;
+    int program, volume, expression, pan, bend;
     boolean sustain;
 } channel_t;
 
@@ -51,7 +51,9 @@ static void ResetChip(fm_t *fm, int limit)
     fm->clock = 0;
     memset(fm->voices, 0, sizeof(fm->voices));
     OPL3_Reset(&fm->chip, MUSIC_RATE);
-    OPL3_WriteReg(&fm->chip, 0x105, limit == 18);
+    // Enable output gating on both chips so expression zero is silent.
+    // Classic still limits voices, waveforms and pan to OPL2 capabilities.
+    OPL3_WriteReg(&fm->chip, 0x105, 1);
     OPL3_WriteReg(&fm->chip, 0x01, 0x20);
 }
 
@@ -60,7 +62,7 @@ void FM_Reset(void)
     ResetChip(&classic, 9);
     ResetChip(&enhanced, 18);
     for (int i = 0; i < 16; ++i)
-        channels[i] = (channel_t){.volume = 100, .pan = 64};
+        channels[i] = (channel_t){.volume = 100, .expression = 127, .pan = 64};
 }
 
 // The second bank repeats nine channels at +0x100. Each group of three
@@ -80,7 +82,7 @@ static void SetOperator(fm_t *fm, int reg, const uint8_t *op)
     OPL3_WriteRegBuffered(&fm->chip, reg + 0x20, op[0]);
     OPL3_WriteRegBuffered(&fm->chip, reg + 0x60, op[1]);
     OPL3_WriteRegBuffered(&fm->chip, reg + 0x80, op[2]);
-    OPL3_WriteRegBuffered(&fm->chip, reg + 0xe0, op[3]);
+    OPL3_WriteRegBuffered(&fm->chip, reg + 0xe0, op[3] & (fm->limit == 9 ? 3 : 7));
 }
 
 static int VolumeCurve(int value)
@@ -95,7 +97,8 @@ static void SetLevel(fm_t *fm, int i)
 {
     voice_t *v = &fm->voices[i];
     const uint8_t *p = v->patch;
-    int level = 63 - (VolumeCurve(v->velocity) * (VolumeCurve(v->channel->volume) + 1) / 256);
+    int volume = (v->channel->volume * v->channel->expression + 63) / 127;
+    int level = 63 - (VolumeCurve(v->velocity) * (VolumeCurve(volume) + 1) / 256);
     int mod = p[5] & 63;
     if ((p[6] & 1) && mod < level) // Additive patches have two audible operators.
         mod = level;
@@ -107,8 +110,10 @@ static void SetLevel(fm_t *fm, int i)
 static void SetPan(fm_t *fm, int i)
 {
     voice_t *v = &fm->voices[i];
-    int pan = v->channel->pan;
+    int pan = fm->limit == 9 ? 64 : v->channel->pan;
     int output = pan <= 48 ? 0x10 : pan >= 96 ? 0x20 : 0x30;
+    if (!v->channel->expression || !v->channel->volume)
+        output = 0;
     OPL3_WriteRegBuffered(&fm->chip, 0xc0 + ChannelReg(i), (v->patch[6] & 15) | output);
 }
 
@@ -122,7 +127,11 @@ static void SetPitch(fm_t *fm, int i)
     int block = (pitch - 220) / (12 * 32);
     if (block > 7)
         block = 7;
-    int fnum = (int)(344 * exp2(pitch / 384.0 - block));
+    // DMX tunes the oscillator to twice concert pitch. GENMIDI encodes
+    // a half-rate operator as multiplier 0 (e.g. the piano carrier).
+    int fnum = (int)(345 * exp2(pitch / 384.0 - block));
+    if (fnum > 1023)
+        fnum = 1023;
     v->high = (block << 2) | (fnum >> 8);
     int reg = ChannelReg(i);
     OPL3_WriteRegBuffered(&fm->chip, reg + 0xa0, fnum & 255);
@@ -144,6 +153,7 @@ static void Silence(fm_t *fm, int i)
     voice_t *v = &fm->voices[i];
     if (!v->releasing)
         Release(fm, i);
+    OPL3_WriteRegBuffered(&fm->chip, 0xc0 + ChannelReg(i), v->patch[6] & 15);
     for (int op = OperatorReg(i); op <= OperatorReg(i) + 3; op += 3)
     {
         OPL3_WriteRegBuffered(&fm->chip, 0x40 + op, 63);
@@ -227,11 +237,19 @@ static void UpdateVoices(fm_t *fm, int ch, int type, int key, int value)
         if (v->channel != c)
             continue;
         if (type == 0xb0 && key == 120)
+        {
             Silence(fm, i);
-        else if (v->releasing)
             continue;
-        else if (((type == 0x80 || type == 0x90) && v->key == key)
-                 || (type == 0xb0 && key == 123))
+        }
+        if (type == 0xb0 && (key == 7 || key == 11 || key == 121))
+        {
+            SetLevel(fm, i);
+            SetPan(fm, i);
+        }
+        if (v->releasing)
+            continue;
+        if (((type == 0x80 || type == 0x90) && v->key == key)
+            || (type == 0xb0 && key == 123))
         {
             if (c->sustain)
                 v->held = true;
@@ -242,9 +260,7 @@ static void UpdateVoices(fm_t *fm, int ch, int type, int key, int value)
             SetPitch(fm, i);
         else if (type == 0xb0)
         {
-            if (key == 7)
-                SetLevel(fm, i);
-            if (key == 10 || key == 121)
+            if (key == 10)
                 SetPan(fm, i);
             if (key == 121)
                 SetPitch(fm, i);
@@ -273,8 +289,14 @@ void FM_Event(uint8_t status, uint8_t key, uint8_t value)
         {
             case 7: c->volume = value; break;
             case 10: c->pan = value; break;
+            case 11: c->expression = value; break;
             case 64: c->sustain = value >= 64; break;
-            case 121: c->sustain = false; c->bend = 0; c->pan = 64; break;
+            case 121:
+                c->sustain = false;
+                c->bend = 0;
+                c->pan = 64;
+                c->expression = 127;
+                break;
             default: break;
         }
     }

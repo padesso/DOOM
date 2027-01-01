@@ -125,6 +125,25 @@ static void CheckHeadroom(void)
     I_UnRegisterSong(song);
 }
 
+static void CheckTuning(void)
+{
+    // A4 with the GENMIDI piano's half-rate carrier should sound at 440 Hz.
+    // Compare the actual oscillator output in both mixes, after attack.
+    int16_t mono[2 * 4410], stereo[2 * 4410];
+    FM_Reset();
+    FM_Event(0xc0, 2, 0);
+    FM_Event(0x90, 69, 120);
+    FM_Render(mono, stereo, 4410);
+    FM_Render(mono, stereo, 4410);
+    int classic = 0, enhanced = 0;
+    for (int i = 2; i < 2 * 4410; i += 2)
+    {
+        classic += mono[i-2] <= 0 && mono[i] > 0;
+        enhanced += stereo[i-2] <= 0 && stereo[i] > 0;
+    }
+    assert(abs(classic - 44) <= 1 && abs(enhanced - 44) <= 1);
+}
+
 static void CheckControllers(void)
 {
     int16_t mono[4096], stereo[4096];
@@ -150,6 +169,18 @@ static void CheckControllers(void)
     FM_Render(mono, stereo, 2048);
     assert(Peak(mono + 2048, 2048) < 10 && Peak(stereo + 2048, 2048) < 10);
 
+    // Expression zero mutes current and future notes until reset.
+    FM_Reset();
+    FM_Event(0x90, 60, 120);
+    FM_Render(mono, stereo, 2048);
+    FM_Event(0xb0, 11, 0);
+    FM_Event(0x90, 70, 120);
+    FM_Render(mono, stereo, 2048);
+    assert(!Peak(mono + 2048, 2048) && !Peak(stereo + 2048, 2048));
+    FM_Event(0xb0, 121, 0);
+    FM_Render(mono, stereo, 2048);
+    assert(Peak(mono + 2048, 2048) > 500 && Peak(stereo + 2048, 2048) > 500);
+
     // A quiet drum on MIDI 9 must give way before melody on MIDI 15.
     FM_Reset();
     FM_Event(0x9f, 60, 120);
@@ -171,6 +202,8 @@ static void CheckModes(void)
     bank[8 + 4 + 9] = 0x0f;
     memcpy(bank + 8 + 36, bank + 8, 36);
     bank[8 + 36 + 4 + 9] = 0;
+    memcpy(bank + 8 + 72, bank + 8, 36);
+    bank[8 + 72 + 4 + 7] = 0x20;
     const byte panned[] = {
         'M','U','S',26, 10,0, 16,0, 1,0, 0,0, 0,0, 0,0,
         0x40,4,0, 0x90, 60 | 128, 120, 35, 0, 60, 0x60
@@ -186,6 +219,7 @@ static void CheckModes(void)
     I_InitMusic(bank, sizeof(bank));
     CheckPolyphony();
     CheckControllers();
+    CheckTuning();
     memset(bank, 0, sizeof(bank)); // Simulate a discarded WAD cache entry.
     assert(I_MusicMode() == SB16_CLASSIC);
     I_SetMusicVolume(15);

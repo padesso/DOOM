@@ -42,7 +42,10 @@ struct layout, so keep them separate from saves made by other builds.
 
 Press **backtick** (`` ` ``, below Esc) during gameplay to cycle through
 the three modes. The HUD shows the new mode. A short crossfade keeps the
-current song in time, including held notes.
+current song in time, including held notes. Gameplay bindings take priority.
+If you already use that key, set `key_music` to an unused ASCII key code
+in the config file (for example, `key_music 92` for backslash). Zero selects
+the physical key below Esc.
 
 | Mode | Sound |
 | --- | --- |

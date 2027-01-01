@@ -210,6 +210,24 @@ static void CheckMusicKey(void)
     assert(HU_dequeueChatChar() && HU_dequeueChatChar() == '#');
     netgame = chat_on = false;
 
+    extern int key_use, key_music;
+    extern boolean gamekeydown[];
+    int saved = key_use;
+    key_use = key.key.keysym.sym = SDLK_BACKQUOTE;
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    D_ProcessEvents();
+    assert(gamekeydown[key_use] && I_MusicMode() == SB16_ENHANCED);
+    key.type = SDL_KEYUP;
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    D_ProcessEvents();
+    assert(!gamekeydown[key_use]);
+    key_use = saved;
+
+    key.type = SDL_KEYDOWN;
+    key_music = key.key.keysym.sym = SDLK_BACKSLASH;
+    key.key.keysym.scancode = SDL_SCANCODE_BACKSLASH;
     assert(SDL_PushEvent(&key) == 1);
     I_StartTic();
     D_ProcessEvents();
@@ -218,6 +236,7 @@ static void CheckMusicKey(void)
     I_StartTic();
     D_ProcessEvents();
     assert(I_MusicMode() == SB16_CLASSIC && I_QrySongPlaying(song));
+    key_music = 0;
     S_StopMusic();
 }
 

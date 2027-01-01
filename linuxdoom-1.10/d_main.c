@@ -171,17 +171,6 @@ void D_ProcessEvents (void)
 	ev = &events[eventtail];
 	if (M_Responder (ev))
 	    continue;               // menu ate the event
-#ifdef USE_SDL2
-        if (ev->type == ev_keydown && (ev->data2 & KEYFLAG_MUSIC)
-            && gamestate == GS_LEVEL && !menuactive && !chat_on && !demoplayback
-            && I_MusicEnabled())
-        {
-            extern boolean message_dontfuckwithme;
-            players[consoleplayer].message = I_CycleMusicMode();
-            message_dontfuckwithme = true;
-            continue;
-        }
-#endif
 	G_Responder (ev);
     }
 }

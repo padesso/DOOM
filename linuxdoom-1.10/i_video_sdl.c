@@ -13,6 +13,7 @@
 #include <SDL.h>
 
 extern int usemouse;
+int key_music;
 static SDL_Window *window;
 static SDL_Renderer *renderer;
 static SDL_Texture *texture;
@@ -127,8 +128,9 @@ void I_StartTic(void)
                                DoomKey(input.key.keysym.sym), 0, 0};
                 // Keep the translated character for text input. Process the
                 // physical shortcut in event order after earlier menu/chat keys.
-                if (input.key.keysym.scancode == SDL_SCANCODE_GRAVE
-                    && !input.key.repeat && !(input.key.keysym.mod & (KMOD_GUI | KMOD_ALT)))
+                boolean shortcut = key_music ? key.data1 == key_music
+                    : input.key.keysym.scancode == SDL_SCANCODE_GRAVE;
+                if (shortcut && !input.key.repeat && !(input.key.keysym.mod & (KMOD_GUI | KMOD_ALT)))
                 {
                     key.data2 = KEYFLAG_MUSIC;
                     if (!key.data1)

@@ -57,6 +57,9 @@ rcsid[] = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 #include "p_local.h" 
 
 #include "s_sound.h"
+#ifdef USE_SDL2
+#include "i_sound.h"
+#endif
 
 // Data.
 #include "dstrings.h"
@@ -500,6 +503,16 @@ void G_DoLoadLevel (void)
 // G_Responder  
 // Get info needed to make ticcmd_ts for the players.
 // 
+#ifdef USE_SDL2
+static boolean GameplayBinding(int key)
+{
+    return key == key_right || key == key_left || key == key_up || key == key_down
+        || key == key_strafeleft || key == key_straferight || key == key_fire
+        || key == key_use || key == key_strafe || key == key_speed
+        || (key >= '1' && key <= '9');
+}
+#endif
+
 boolean G_Responder (event_t* ev) 
 { 
     // allow spy mode changes even during the demo
@@ -542,6 +555,17 @@ boolean G_Responder (event_t* ev)
 #endif 
 	if (HU_Responder (ev)) 
 	    return true;	// chat ate the event 
+#ifdef USE_SDL2
+        if (ev->type == ev_keydown && (ev->data2 & KEYFLAG_MUSIC)
+            && !menuactive && !chat_on && !demoplayback && !GameplayBinding(ev->data1)
+            && I_MusicEnabled())
+        {
+            extern boolean message_dontfuckwithme;
+            players[consoleplayer].message = I_CycleMusicMode();
+            message_dontfuckwithme = true;
+            return true;
+        }
+#endif
 	if (ST_Responder (ev)) 
 	    return true;	// status window ate it 
 	if (AM_Responder (ev)) 
