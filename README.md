@@ -56,11 +56,11 @@ use the alternate title score (`D_INTROA`) when present. Mac MIDI is the
 fallback if the bank is missing, truncated or has a different header.
 No separate music files are needed.
 
-Use **Options → Sound Volume** to adjust music independently of sound effects.
-Launch with `-nomusic` to disable music. Missing or unsupported scores (such as
-MIDI replacements in custom WADs) are skipped. Treat WADs and saves as trusted input.
-
 The Mac build includes [Nuked OPL3 1.8](https://github.com/nukeykt/Nuked-OPL3/tree/267ec689abd2792469698a85bec1ebb4d57254ce),
 © 2013–2020 Nuke.YKT, under [LGPL 2.1 or later](linuxdoom-1.10/third_party/nuked-opl3/LICENSE).
 The FM driver uses [Chocolate DOOM's OPL implementation](https://github.com/chocolate-doom/chocolate-doom/blob/17ec6052eec645601baa2f921b56a96d4aa5aa73/src/i_oplmusic.c)
 as a reference. Pitch, dynamics and voice allocation approximate the DOS driver.
+
+Use **Options → Sound Volume** to adjust music independently of sound effects.
+Launch with `-nomusic` to disable the synth. Missing or unsupported music (such as
+MIDI replacements in custom WADs) is skipped. Treat WADs and saves as trusted input.
