@@ -1,5 +1,7 @@
 // Exercise the Mac backend with a tiny synthetic IWAD in an isolated directory.
 #include "doomdef.h"
+#include "doomstat.h"
+#include "d_main.h"
 #include "i_sound.h"
 #include "i_system.h"
 #include "i_video.h"
@@ -36,7 +38,8 @@ static void WriteFixture(void)
     enum { count = sizeof(lumps) / sizeof(*lumps) };
     wadinfo_t header = {"IWAD", count, sizeof(header)};
     filelump_t entries[count];
-    FILE *file = fopen("test.wad", "wb");
+    // Never replace a game file if the test is run outside make's temporary directory.
+    FILE *file = fopen("doomu.wad", "wbx");
     assert(file);
     fseek(file, sizeof(header) + sizeof(entries), SEEK_SET);
     for (int i = 0; i < count; ++i)
@@ -64,10 +67,11 @@ int main(int argc, char **argv)
     M_SaveDefaults();
 
     WriteFixture();
-    char *files[] = {"test.wad", NULL};
+    IdentifyVersion();
+    assert(gamemode == retail && wadfiles[0] && !wadfiles[1]);
     V_Init();
     Z_Init();
-    W_InitMultipleFiles(files);
+    W_InitMultipleFiles(wadfiles);
     R_InitData();
     R_InitTranslationTables();
     assert(!((uintptr_t)colormaps & 255) && !((uintptr_t)translationtables & 255));

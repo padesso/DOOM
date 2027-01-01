@@ -123,6 +123,9 @@ ifeq ($(PLATFORM),Darwin)
 check: $(TARGET) $(O)/smoke
 	@set -e; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	cd "$$tmp"; \
+	export HOME="$$tmp" DOOMWADDIR="$$tmp"; \
+	if "$(CURDIR)/$(TARGET)" -nomouse >startup.log 2>&1; then exit 1; fi; \
+	grep -q 'No IWAD found' startup.log || { cat startup.log; exit 1; }; \
 	printf 'mouse_sensitivity 7\nchatmacro0 "Mac test"\n' > test.cfg; \
 	SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$(CURDIR)/$(O)/smoke" -config test.cfg -nomouse; \
 	grep -q 'chatmacro0.*"Mac test"' test.cfg
