@@ -48,3 +48,11 @@ or extracted music files are required.
 Use **Options → Sound Volume** to adjust music independently of sound effects.
 Launch with `-nomusic` to disable the synth. Missing or unsupported music (such as
 MIDI replacements in custom WADs) is skipped. Treat WADs and saves as trusted input.
+
+## DOOM Architecture Laboratory
+
+[Experiment 001](experiments/001_procedural_architecture/README.md) builds an
+original, connected E1M1 replacement from aggregate measurements of your own
+registered or Ultimate DOOM IWAD. On macOS with SDL2, CMake, Git and Python 3.14,
+set `DOOMLAB_IWAD` to its absolute path (defaults to `./DOOM.WAD`) and run
+`./launch-lab.sh hybrid 1993`. Generated maps, captures and reports stay local.
