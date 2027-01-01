@@ -176,6 +176,7 @@ static const char *parse(int map, const byte *data, int len)
     return NULL;
 }
 
+static boolean distances(room_t *r);
 void WFC_Load(int map)
 {
     free(lab);
@@ -194,6 +195,8 @@ void WFC_Load(int map)
         return;
     const char *error = parse(map, W_CacheLumpNum(index, PU_STATIC), W_LumpLength(index));
     Z_ChangeTag(lumpcache[index], PU_CACHE);
+    if (!error && (!distances(lab->rooms) || !distances(lab->rooms + 1)))
+        error = "missing portal or disconnected graph";
     if (error)
     {
         fprintf(stderr, "DLAB002 disabled: %s\n", error);
@@ -203,4 +206,44 @@ void WFC_Load(int map)
     }
     lab->width = .20;
     lab->dark = true;
+}
+
+// Multi-source Dijkstra over the complete substrate, including closed cells.
+// The quadratic scan runs once per room and is bounded by CAP.
+static boolean distances(room_t *r)
+{
+    boolean done[CAP] = {0};
+    for (int i = 0; i < lab->count; i++)
+    {
+        cell_t *c = &r->cells[i];
+        c->distance[0] = c->portal ? 0 : INFINITY;
+        c->distance[1] = c->portal ? 0 : hypot(fmax(0, fabs(c->x) - 224), fabs(c->y) - 320);
+    }
+    for (int i = 0; i < lab->count; i++)
+    {
+        int best = -1;
+        for (int j = 0; j < lab->count; j++)
+            if (!done[j] && (best < 0 || r->cells[j].distance[0] < r->cells[best].distance[0]))
+                best = j;
+        cell_t *c = &r->cells[best];
+        if (!isfinite(c->distance[0]))
+            return false;
+        done[best] = true;
+        for (int k = 0; k < c->degree; k++)
+        {
+            cell_t *d = &r->cells[c->neighbor[k]];
+            d->distance[0] = fmin(d->distance[0], c->distance[0] + hypot(c->x - d->x, c->y - d->y));
+        }
+    }
+    for (int mode = 0; mode < 2; mode++)
+    {
+        double maximum = 0;
+        for (int i = 0; i < lab->count; i++)
+            maximum = fmax(maximum, r->cells[i].distance[mode]);
+        if (maximum <= 0)
+            return false;
+        for (int i = 0; i < lab->count; i++)
+            r->cells[i].distance[mode] /= maximum;
+    }
+    return true;
 }

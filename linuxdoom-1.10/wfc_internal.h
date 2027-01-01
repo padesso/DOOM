@@ -82,4 +82,5 @@ typedef struct
 } lab_t;
 extern lab_t *lab;
 boolean WFC_Apply(room_t *r);
+boolean WFC_Animate(room_t *r, double progress);
 #endif

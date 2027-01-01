@@ -91,3 +91,58 @@ boolean WFC_Apply(room_t *r)
     }
     return true;
 }
+
+static double smooth(double t)
+{
+    t = fmin(1, fmax(0, t));
+    return t * t * (3 - 2 * t);
+}
+
+static double local(cell_t *c, double p, int id)
+{
+    double d = c->distance[lab->euclidean];
+    d += lab->jitter * ((id * 97 % 101) / 50. - 1) * d * (1 - d);
+    if (p <= 0 || p >= 1)
+        return p;
+    return fmin(1, fmax(0, (p * (1 + lab->width) - (1 - d)) / lab->width));
+}
+
+static architecture_t interpolate(cell_t *c, int id, double t)
+{
+    if (t <= 0)
+        return c->original;
+    if (t >= 1)
+        return c->target;
+    architecture_t s = t < .5 ? c->original : c->target;
+    double amount = t < .5 ? 1 - smooth((t - .15) / .30) : smooth((t - .55) / .35);
+    s.floor = lround(s.floor * amount);
+    s.ceiling = 128 * FRACUNIT + lround((s.ceiling - 128 * FRACUNIT) * amount);
+    if (lab->dark)
+    {
+        double power = t < .5 ? 1 - smooth(t / .45) : smooth((t - .55) / .45);
+        double flicker = t < .15 ? 6 * sin(id + 90 * t) * sin(t * M_PI / .15) : 0;
+        s.light = 8 * lround((72 + (s.light - 72) * power + flicker) / 8);
+    }
+    return s;
+}
+
+boolean WFC_Animate(room_t *r, double progress)
+{
+    for (int i = 0; i < lab->count; i++)
+    {
+        cell_t *c = &r->cells[i];
+        c->next = interpolate(c, i, local(c, progress, i));
+    }
+    r->blocked = !WFC_Apply(r);
+    if (r->blocked)
+        return false;
+    r->progress = progress;
+    r->active = 0;
+    for (int i = 0; i < lab->count; i++)
+    {
+        double t = r->cells[i].progress = local(&r->cells[i], progress, i);
+        if (t > 0 && t < 1)
+            r->active++;
+    }
+    return true;
+}

@@ -80,6 +80,68 @@ static void mechanical(room_t *r)
     assert(players->mo->z == 0);
 }
 
+static unsigned physical(room_t *r)
+{
+    unsigned h = 1;
+    for (int i = 0; i < lab->count; i++)
+    {
+        cell_t *c = &r->cells[i];
+        sector_t *s = c->sector;
+        assert(c->current.floor == s->floorheight && c->current.ceiling == s->ceilingheight &&
+               c->current.flat == s->floorpic && c->current.lid == s->ceilingpic &&
+               c->current.light == s->lightlevel);
+        h = checksum(h, &c->current, sizeof(c->current));
+        for (int j = 0; j < s->linecount; j++)
+        {
+            line_t *l = s->lines[j];
+            side_t *side = &sides[l->sidenum[l->backsector == s]];
+            assert(side->toptexture == c->current.wall && side->bottomtexture == c->current.wall &&
+                   side->midtexture == (l->backsector ? 0 : c->current.wall));
+        }
+    }
+    return h;
+}
+
+static void wave(room_t *r)
+{
+    unsigned states[281];
+    theme_t *t = &lab->themes[2];
+    int far = -1, near = -1;
+    for (int i = 0; i < lab->count; i++)
+    {
+        cell_t *c = &r->cells[i];
+        if (c->portal)
+            near = i;
+        if (c->distance[0] == 1)
+            far = i;
+        assert(c->distance[0] >= 0 && c->distance[0] <= 1);
+        c->target = (architecture_t){0, 192 * FRACUNIT, t->flat, t->lid, t->light, t->wall, TALL};
+    }
+    assert(far >= 0 && near >= 0 && r->cells[near].distance[0] == 0);
+    unsigned before = physical(r);
+    for (int i = 0; i <= 280; i++)
+    {
+        assert(WFC_Animate(r, i / 280.));
+        states[i] = physical(r);
+        if (i == 1)
+            assert(r->cells[far].progress > 0 && r->cells[near].progress == 0);
+        if (i % 14 == 0)
+            assert(!render(players, -1));
+    }
+    assert(states[280] != before);
+    for (int i = 280; i >= 0; i--)
+    {
+        assert(WFC_Animate(r, i / 280.) && physical(r) == states[i]);
+        if (i % 5 == 1)
+            for (int j = 0; j < 5; j++)
+            {
+                assert(WFC_Animate(r, (i - 1) / 280.) && physical(r) == states[i - 1]);
+                assert(WFC_Animate(r, i / 280.) && physical(r) == states[i]);
+            }
+    }
+    assert(physical(r) == before);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc >= 3);
@@ -92,6 +154,7 @@ int main(int argc, char **argv)
     assert(lab);
     unsigned initial = topology();
     mechanical(&lab->rooms[1]);
+    wave(&lab->rooms[1]);
     assert(initial == topology());
     printf("ROOMS %d frames %d planes %d walls %d slots %d\n", lab->count, frames, planes, draws,
            slots);
