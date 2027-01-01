@@ -3,6 +3,7 @@
 import json
 import os
 import random
+import struct
 import unittest
 from itertools import pairwise
 from pathlib import Path
@@ -10,10 +11,10 @@ from tempfile import TemporaryDirectory
 
 import shapely as sh
 
-from doomlab import analysis, compiler, geometry, probe, validation
+from doomlab import analysis, blockmap, compiler, geometry, probe, report, validation
 from doomlab.geometry import MODES, Config
 from doomlab.wad import ROOT, Wad, raw_map
-from doomlab.world import plan
+from doomlab.world import layout, plan
 
 WALLS = {
     "WALL": (64, 128),
@@ -138,6 +139,42 @@ class LabTests(unittest.TestCase):
         m["VERTEXES"] = [(0, 0)] * 32768
         with self.assertRaisesRegex(ValueError, "VERTEXES"):
             validation.limits(m)
+
+    def test_blockmap_spatial_coverage(self):
+        # Both lines remain present globally when two block offsets swap.
+        m = dict(
+            VERTEXES=[(5, 5), (100, 100), (135, 5), (210, 100)],
+            LINEDEFS=[(0, 1), (2, 3)],
+            BLOCKMAP=struct.pack("<12h", 0, 0, 2, 1, 9, 6, 0, 0, -1, 0, 1, -1),
+        )
+        with self.assertRaisesRegex(ValueError, "BLOCKMAP missing line"):
+            blockmap.coverage(m)
+        self.assertEqual(blockmap.coverage(m, complete=True), 2)
+        self.assertEqual(blockmap.coverage(m), 0)
+        # Short diagonal corner crossing missed by the classic builder.
+        self.assertIn((36, 87), set(blockmap.crossed((4696, 11266), (4560, 11262))))
+
+    def test_profile_identity(self):
+        root = self.path.parent
+        dest = root / "reports"
+        dest.mkdir()
+        profiles = {"E1M1": analysis.profile("E1M1", fixture())}
+        run = {"source": report.source_id(profiles), "rooms": {"E1M1": {}}}
+        (dest / "previous.json").write_text(json.dumps(run))
+        report.write_index(root, profiles)
+        self.assertIn('"previous":', (dest / "index.html").read_text())
+        profiles["E1M1"]["measured"]["light"]["mean"] = 100
+        report.write_index(root, profiles)
+        self.assertNotIn('"previous":', (dest / "index.html").read_text())
+
+    def test_partial_districts(self):
+        for counts in [(4, 9), (1, 1, 1, 1), (5, 2, 8, 3), (9, 9, 9)]:
+            keys = [f"E{ep}M{i + 1}" for ep, count in enumerate(counts, 1) for i in range(count)]
+            coords, links = layout(keys, random.Random(1993), 2048)
+            self.assertEqual(len(set(coords.values())), len(keys))
+            self.assertGreaterEqual(len(links), len(keys) - 1)
+            for a, b in links:
+                self.assertEqual(sum(abs(u - v) for u, v in zip(coords[a], coords[b])), 2048)
 
     def test_collapsed_split(self):
         m = {

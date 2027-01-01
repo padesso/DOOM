@@ -25,8 +25,11 @@ def layout(keys, rng, pitch):
         names = list(names)
         dx, dy = [(0, 3), (3, 3), (3, 0), (0, 0)][d] if d < 4 else (3 * (d - 2), 0)
         cells = [(1, 1), (1, 2), (2, 2), (2, 1), (2, 0), (1, 0), (0, 0), (0, 1), (0, 2)]
-        if len(names) <= 4:
-            cells = [(0, 0), (1, 0), (1, 1), (0, 1)]
+        if len(names) < 9:
+            # Grow from the inner corner so even a singleton touches its
+            # neighboring districts. Every prefix forms a connected patch.
+            cells = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 2), (1, 2), (2, 2), (2, 1)]
+            cells = [(2 - x if dx == 0 else x, 2 - y if dy == 0 else y) for x, y in cells]
         for k, (x, y) in zip(names, cells):
             coords[k] = (x + dx, y + dy)
     # Join neighboring sites first, then retain selected cycle edges.

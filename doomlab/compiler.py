@@ -7,6 +7,7 @@ from math import dist
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .blockmap import coverage
 from .wad import ROOT, Wad, raw_map, require
 
 
@@ -145,6 +146,7 @@ def build(world, output):
             break
         else:
             raise ValueError("all BSP candidates contained collapsed leaves")
+        world["blockmap_additions"] = coverage(m, complete=True)
         Path(output).write_bytes(raw_map(m))
 
 

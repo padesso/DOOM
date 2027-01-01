@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-if [ ! -x .venv/bin/python ] || [ ! -x .doomlab/build/zdbsp ]; then
+if [ ! -x .doomlab/build/zdbsp ] || ! .venv/bin/python -c 'import sys; sys.exit(sys.version_info[:2] != (3,14))' 2>/dev/null; then
     ./setup-lab.sh
 fi
 mode=${1:-hybrid}

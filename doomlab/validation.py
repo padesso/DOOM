@@ -1,9 +1,8 @@
 """Checks for maps emitted by this experiment, not a general WAD safety checker."""
 
-import struct
-
 import shapely as sh
 
+from .blockmap import coverage
 from .geometry import PLAYER_CLEARANCE
 from .wad import ORDER, Wad, require
 
@@ -17,26 +16,7 @@ def limits(m):
     require(
         len(m["REJECT"]) == (len(m["SECTORS"]) ** 2 + 7) // 8 and not any(m["REJECT"]), "REJECT"
     )
-    data = m["BLOCKMAP"]
-    require(8 < len(data) <= 65534 and len(data) % 2 == 0, "BLOCKMAP signed word budget")
-    words = struct.unpack(f"<{len(data) // 2}h", data)
-    x, y, w, h = words[:4]
-    end = 4 + w * h
-    require(w > 0 and h > 0 and end < len(words), "BLOCKMAP size")
-    require(
-        all(x <= u < x + 128 * w and y <= v < y + 128 * h for u, v in m["VERTEXES"]),
-        "BLOCKMAP extent",
-    )
-    seen = set()
-    for p in set(words[4:end]):
-        require(end <= p < len(words) and words[p] == 0, "BLOCKMAP offset")
-        p += 1
-        while p < len(words) and words[p] != -1:
-            require(0 <= words[p] < len(m["LINEDEFS"]), "BLOCKMAP line")
-            seen.add(words[p])
-            p += 1
-        require(p < len(words), "BLOCKMAP terminator")
-    require(len(seen) == len(m["LINEDEFS"]), "missing BLOCKMAP lines")
+    coverage(m)
 
 
 def bsp(m):

@@ -41,7 +41,8 @@ open generated/reports/index.html
 
 All commands take `--iwad PATH` after the subcommand. Use a different output stem
 for comparisons across seeds. A matching stem updates the previous lab run and
-its report. The HTML opens directly from disk. Choose a chamber in the index
+its report. The index includes only runs matching the current source profile fingerprint.
+The HTML opens directly from disk. Choose a chamber in the index
 selector, switch modes to compare it, and open a full-size SVG for the
 sector numbers. North is up. The local files are
 
@@ -115,7 +116,9 @@ The node builder and engine are separate processes.
 5. Coalesce integer-coincident BSP vertices and remove collapsed segs.
    A collapsed leaf forces a different split cost, then a hard failure if
    none works. Match final directed endpoints and sidedef sectors to derive
-   indices again. Validate materials, records, sector ownership, leaf ranges,
+   indices again. Add any missed BLOCKMAP crossings using exact intersections
+   with the 128-unit grid. Validate coverage per block without modifying the
+   finished file. Validate materials, records, sector ownership, leaf ranges,
    child tree, collision grid, exit and walkability. Treat inputs as trusted
    lab files. This validation is scoped to the generated format.
 

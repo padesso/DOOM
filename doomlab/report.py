@@ -1,5 +1,6 @@
 """Local-only vector atlases and a standalone report with relative image links."""
 
+import hashlib
 import json
 import re
 from html import escape
@@ -98,6 +99,10 @@ def svg(world, layer):
     return "".join(out) + "</svg>"
 
 
+def source_id(profiles):
+    return hashlib.sha256(json.dumps(profiles, sort_keys=True).encode()).hexdigest()
+
+
 def write_atlas(world, path, root, profiles):
     slug = path.stem
     if not re.fullmatch("[A-Za-z0-9_-]+", slug):
@@ -113,6 +118,7 @@ def write_atlas(world, path, root, profiles):
         indices = {c["sector"] for c in world["cells"] if c["room"] == k}
         actual[k] = profile(k, m, indices, parts)
     results = dict(
+        source=source_id(profiles),
         config=world["config"],
         rooms=world["rooms"],
         stats=world["stats"],
@@ -134,7 +140,8 @@ def write_index(root, profiles):
         for p in sorted(dest.glob("*.json"))
         if re.fullmatch("[A-Za-z0-9_-]+", p.stem)
     }
-    runs = {k: v for k, v in runs.items() if v["rooms"].keys() == profiles.keys()}
+    source = source_id(profiles)
+    runs = {k: v for k, v in runs.items() if v.get("source") == source}
     data = json.dumps(dict(targets=profiles, runs=runs, layers=LAYERS)).replace("<", "\\u003c")
 
     template = Path(__file__).with_name("report.html").read_text()

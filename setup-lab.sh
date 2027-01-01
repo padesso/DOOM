@@ -1,7 +1,20 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-python3 -m venv .venv
+command -v python3.14 >/dev/null || {
+    echo "Python 3.14 is required. Run brew install python@3.14" >&2
+    exit 1
+}
+if [ -e .venv ] && ! .venv/bin/python -c 'import sys; sys.exit(sys.version_info[:2] != (3,14))' 2>/dev/null; then
+    # Keep a recoverable copy, including any packages installed by the user.
+    mkdir -p .doomlab
+    backup=$(mktemp -d .doomlab/previous-env.XXXXXXXX)
+    mv .venv "$backup/"
+    echo "Preserved incompatible environment in $backup/.venv"
+fi
+if [ ! -x .venv/bin/python ]; then
+    python3.14 -m venv .venv
+fi
 .venv/bin/python -m pip install --only-binary=:all: -r requirements.txt
 rev=f324e34c8bdbf9800d53b18ebd578a51fd7f9998
 src=.doomlab/zdbsp
