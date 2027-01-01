@@ -15,10 +15,11 @@ $(error SDL2 is required. Run brew install sdl2 or set SDL_CONFIG)
 endif
 SDL_CFLAGS := $(shell $(SDL_CONFIG) --cflags)
 CPPFLAGS += $(SDL_CFLAGS)
-LIBS := $(shell $(SDL_CONFIG) --libs)
+LIBS := $(shell $(SDL_CONFIG) --libs) -framework AudioToolbox
 endif
 O=macos
 VIDEO=i_video_sdl
+MUSIC=$(O)/mus.o $(O)/i_music_macos.o
 TARGET=$(O)/doom
 else
 CC=  gcc  # gcc or g++
@@ -95,13 +96,13 @@ OBJS=				\
 		$(O)/s_sound.o		\
 		$(O)/z_zone.o			\
 		$(O)/info.o				\
-		$(O)/sounds.o
+		$(O)/sounds.o $(MUSIC)
 
 .PHONY: all clean
 all: $(TARGET)
 
 clean:
-	rm -f $(O)/*.o $(O)/*.d $(TARGET) $(O)/smoke
+	rm -f $(O)/*.o $(O)/*.d $(TARGET) $(O)/smoke $(O)/music_test
 
 $(TARGET):	$(OBJS) $(O)/i_main.o
 	$(CC) $(CFLAGS) $(LDFLAGS) $(OBJS) $(O)/i_main.o \
@@ -120,10 +121,11 @@ $(O)/%.o: %.c | $(O)
 #############################################################
 ifeq ($(PLATFORM),Darwin)
 .PHONY: check
-check: $(TARGET) $(O)/smoke
+check: $(TARGET) $(O)/smoke $(O)/music_test
 	@set -e; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	cd "$$tmp"; \
 	export HOME="$$tmp" DOOMWADDIR="$$tmp"; \
+	"$(CURDIR)/$(O)/music_test"; \
 	if "$(CURDIR)/$(TARGET)" -nomouse >startup.log 2>&1; then exit 1; fi; \
 	grep -q 'No IWAD found' startup.log || { cat startup.log; exit 1; }; \
 	printf 'mouse_sensitivity 7\nchatmacro0 "Mac test"  \t\nchatmacro1 "space "  \n' > test.cfg; \
@@ -133,6 +135,11 @@ check: $(TARGET) $(O)/smoke
 $(O)/smoke: $(OBJS) $(O)/macos_smoke.o
 	$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@ $(LIBS)
 
+$(O)/music_test: $(MUSIC) $(O)/m_argv.o $(O)/macos_music.o
+	$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@ $(LIBS)
+
+vpath macos_music.c tests
+$(O)/macos_music.o: CPPFLAGS += -I.
 vpath macos_smoke.c tests
 $(O)/macos_smoke.o: CPPFLAGS += -I.
 endif

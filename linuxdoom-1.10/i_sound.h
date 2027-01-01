@@ -90,6 +90,11 @@ I_UpdateSoundParams
 //
 //  MUSIC I/O
 //
+#ifdef USE_SDL2
+enum { MUSIC_RATE = 44100 };
+int I_MusicEnabled(void);
+void I_MixMusic(float *stereo, unsigned frames);
+#endif
 void I_InitMusic(void);
 void I_ShutdownMusic(void);
 // Volume.
@@ -98,7 +103,8 @@ void I_SetMusicVolume(int volume);
 void I_PauseSong(int handle);
 void I_ResumeSong(int handle);
 // Registers a song handle to song data.
-int I_RegisterSong(void *data);
+int I_RegisterSong(const void *data, int length);
+int I_QrySongPlaying(int handle);
 // Called by anything that wishes to start music.
 //  plays a song, and when the song is done,
 //  starts playing it again in an endless loop.
@@ -107,7 +113,7 @@ void
 I_PlaySong
 ( int		handle,
   int		looping );
-// Stops a song over 3 seconds.
+// Stops a song.
 void I_StopSong(int handle);
 // See above (register), then think backwards
 void I_UnRegisterSong(int handle);
