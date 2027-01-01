@@ -9,7 +9,7 @@
 main{max-width:1450px;margin:auto;padding:36px 4vw 80px}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 header{border-bottom:1px solid #35414b;padding-bottom:20px}small,th,button,select{font:600 12px/1.5 ui-monospace,monospace;letter-spacing:.05em}
 small,a{color:#67daca}h1{font-size:clamp(28px,4vw,56px);line-height:1.07;letter-spacing:-.04em;margin:32px 0 18px}h2{letter-spacing:-.025em;font-size:25px;margin:28px 0 12px}h3{font-size:16px}
-nav{justify-content:flex-start;margin:18px 0}button,select{border:1px solid #485865;color:#e2e7e9;background:#17202a;padding:8px 13px;border-radius:6px;cursor:pointer}button.on,button:hover{background:#67daca;color:#10151b}
+nav{justify-content:flex-start;margin:18px 0}button,select{border:1px solid #485865;color:#e2e7e9;background:#17202a;padding:8px 13px;border-radius:6px;cursor:pointer}button[aria-pressed="true"],button:hover{background:#67daca;color:#10151b}
 .grid{display:grid;grid-template-columns:1.45fr 1fr;gap:28px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:22px}
 img{width:100%;display:block;border-radius:6px}#atlas{max-height:780px;object-fit:contain}#shot{image-rendering:pixelated}
 .panel{background:#18212a;border:1px solid #303d47;padding:20px;border-radius:10px}
@@ -20,7 +20,7 @@ table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:t
 <main>
 <header><small>DOOM &nbsp; / &nbsp; ARCHITECTURE LABORATORY</small><small>EXPERIMENT &nbsp; 001</small></header>
 <h1>Procedural architecture</h1>
-<nav id="modes"></nav>
+<nav id="modes" aria-label="Geometry mode"></nav>
 <section id="viewer">
 <div class="grid">
 <div class="panel"><div class="row"><select id="layer" aria-label="Atlas layer"></select><a id="full" target="_blank">Open full resolution ↗</a></div><a id="map" target="_blank"><img id="atlas" alt="World atlas"></a><p id="route"></p></div>
@@ -29,7 +29,7 @@ table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:t
 <div class="scroll" id="detail"></div><p>Heights and light use sector medians. Captured frames face northeast from the chamber center.</p></div>
 </div>
 <h2>Surface distributions</h2>
-<div class="row"><nav id="materials"></nav><a id="source">Source profile ↗</a></div>
+<div class="row"><nav id="materials" aria-label="Surface distribution"></nav><a id="source">Source profile ↗</a></div>
 <div class="pair panel" id="bars"></div>
 <p>Top eight shares by surface area. Light uses floor area. Solid columns are included in sector statistics.</p>
 <h2>Engine comparison</h2><div class="scroll" id="bench"></div>
@@ -49,7 +49,17 @@ function table(headers,rows){
 const pct=n=>Math.round(n*100)+'%', med=(p,k)=>p.measured[k].median;
 el('index').innerHTML=table(['Map','Sectors','Parts','Top wall','Top floor','Light','Clearance','Axial','Sky','Span','Corridor','Missing'],Object.entries(targets).map(([id,p])=>[id,p.sectors,p.components,Object.keys(p.materials.wall)[0],Object.keys(p.materials.floor)[0],med(p,'light'),med(p,'clearance'),pct(p.orthogonal),pct(p.sky_fraction),p.inferred.room_span.median,p.inferred.corridor_width.median,p.unpolygonized.length]));
 function buttons(id,keys,selected,fn){
- el(id).replaceChildren(...keys.map(k=>{let b=document.createElement('button');b.textContent=k.replaceAll('_',' ');if(k===selected)b.className='on';b.onclick=()=>fn(k);return b}))
+ const group=el(id);
+ // Keep buttons mounted so keyboard focus survives a change of selection.
+ if(!group.childElementCount){
+   for(const k of keys){
+     const button=document.createElement('button');
+     button.textContent=k.replaceAll('_',' ');
+     button.onclick=()=>fn(k);
+     group.append(button)
+   }
+ }
+ keys.forEach((k,i)=>group.children[i].setAttribute('aria-pressed',String(k===selected)))
 }
 function atlas(){
  const link='../previews/'+mode+'/'+el('layer').value+'.svg';
