@@ -7,8 +7,10 @@
 #include "i_video.h"
 #include "m_argv.h"
 #include "m_misc.h"
+#include "m_random.h"
 #include "p_local.h"
 #include "p_saveg.h"
+#include "s_sound.h"
 #include "v_video.h"
 #include "r_draw.h"
 #include "w_wad.h"
@@ -127,6 +129,26 @@ static void CheckLargeSave(void)
     free(save.data);
 }
 
+static void CheckPositionalSound(void)
+{
+    mobj_t listener = {0};
+    mobj_t source = {.x = FRACUNIT};
+    players[consoleplayer].mo = &listener;
+    // The third random value produces a pitch below normal, so the first
+    // nonzero sample plays twice even after the source moves.
+    M_ClearRandom();
+    M_Random();
+    M_Random();
+    S_StartSound(&source, sfx_shotgn);
+    source.y = 32 * FRACUNIT;
+    S_UpdateSounds(&listener);
+    I_UpdateSound();
+    assert(mixbuffer[0] != mixbuffer[1]);
+    assert(mixbuffer[0] == mixbuffer[2] && mixbuffer[1] == mixbuffer[3]);
+    S_StopSound(&source);
+    players[consoleplayer].mo = NULL;
+}
+
 int main(int argc, char **argv)
 {
     myargc = argc;
@@ -151,7 +173,8 @@ int main(int argc, char **argv)
     CheckLargeSave();
 
     I_InitSound();
-    I_SetChannels();
+    S_Init(15, 0);
+    CheckPositionalSound();
     int handle = I_StartSound(sfx_chgun, 15, 128, 128, 0);
     assert(I_SoundIsPlaying(handle));
     I_StopSound(handle);

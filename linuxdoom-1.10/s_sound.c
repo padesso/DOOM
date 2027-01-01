@@ -100,6 +100,7 @@ typedef struct
 
     // handle of the sound being played
     int		handle;
+    int		pitch;
     
 } channel_t;
 
@@ -386,6 +387,7 @@ S_StartSoundAtVolume
   
   // Assigns the handle to one of the channels in the
   //  mix/output buffer.
+  channels[cnum].pitch = pitch;
   channels[cnum].handle = I_StartSound(sfx_id,
 				       /*sfx->data,*/
 				       volume,
@@ -561,12 +563,12 @@ void S_UpdateSounds(void* listener_p)
 	    {
 		// initialize parameters
 		volume = snd_SfxVolume;
-		pitch = NORM_PITCH;
+		// Keep the pitch variation chosen when this sound started.
+		pitch = c->pitch;
 		sep = NORM_SEP;
 
 		if (sfx->link)
 		{
-		    pitch = sfx->pitch;
 		    volume += sfx->volume;
 		    if (volume < 1)
 		    {
