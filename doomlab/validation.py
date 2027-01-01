@@ -178,10 +178,11 @@ def navigation(world):
     for name, room in world["rooms"].items():
         require(connected.contains(sh.Point(room["center"])), "unreachable " + name)
     end = world["exit"]
-    require(
-        connected.covers(sh.LineString([world["rooms"][end["room"]]["center"], end["use"]])),
-        "exit unreachable",
-    )
+    if end["wall"]:
+        require(
+            connected.covers(sh.LineString([world["rooms"][end["room"]]["center"], end["use"]])),
+            "exit unreachable",
+        )
     require(all(cells[k]["traversable"] for k in opened), "isolated open cell")
     for route in world["routes"]:
         path = sh.LineString(route["path"])

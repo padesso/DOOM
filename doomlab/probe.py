@@ -20,7 +20,15 @@ def commands(world):
     paths = [r["path"] for r in world["routes"]]
     paths += [p[::-1] for p in paths]
     end = world["exit"]
+    if not end["wall"]:
+        yield from walk(paths)
+        return
     paths.append([world["rooms"][end["room"]]["center"], end["use"]])
+    yield from walk(paths)
+    yield "X 0 0 0"
+
+
+def walk(paths):
     for path in paths:
         yield f"T {path[0][0]} {path[0][1]} 0"
         for (x, y), (u, v) in pairwise(path):
@@ -29,7 +37,6 @@ def commands(world):
                 yield f"M {round(x + (u - x) * i / n)} {round(y + (v - y) * i / n)} 0"
                 if i in (n, n // 2):
                     yield "V 0 0 -1"
-    yield "X 0 0 0"
 
 
 def run(world, iwad, path, dest=None):

@@ -17,7 +17,7 @@ from .world import plan
 GENERATED = ROOT / "generated"
 
 
-def play(iwad, path):
+def play(iwad, path, *options):
     # A private search directory prevents doom2.wad taking precedence over
     # the selected IWAD. This is only a temporary symlink.
     with TemporaryDirectory() as folder:
@@ -34,6 +34,7 @@ def play(iwad, path):
                 "1",
                 "1",
                 "-nomouse",
+                *options,
             ],
             cwd=saves,
             input=b"\n",

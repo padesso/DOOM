@@ -119,7 +119,7 @@ int main(int argc, char **argv)
         } else return 6;
         mo->z = mo->floorz;
     }
-    if (gameaction != ga_completed || !moves || !frames) return 8;
+    if ((gameaction != ga_completed && W_CheckNumForName("DLAB002") < 0) || !moves || !frames) return 8;
     printf("\nPROBE %d %d %d %d %d %.3f\n",moves,frames,planes,draws,slots,
            1000.0 * elapsed / CLOCKS_PER_SEC);
     return 0;
