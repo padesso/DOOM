@@ -38,8 +38,16 @@ to run and Escape for the menu. Append `-nomouse` to leave the pointer free.
 Settings go to `~/.doomrc` by default. Save games use the engine's native
 struct layout, so keep them separate from saves made by other builds.
 
-The Mac build uses SDL2 for windowing, input and sound effects. The original
-release's music functions remain stubs. Treat WADs and saves as trusted input.
+## Music on macOS
+
+The engine reads the original [MUS scores](https://moddingwiki.shikadi.net/wiki/MUS_Format)
+directly from your WAD. Apple's built-in DLS synthesizer supplies the General MIDI
+instruments, so the timbre can differ from a DOS sound card. No extra sound bank
+or extracted music files are required.
+
+Use **Options → Sound Volume** to adjust music independently of sound effects.
+Launch with `-nomusic` to disable the synth. Missing or unsupported music (such as
+MIDI replacements in custom WADs) is skipped. Treat WADs and saves as trusted input.
 
 ## DOOM Architecture Laboratory
 

@@ -113,7 +113,7 @@ static channel_t*	channels;
 // Internal default is max out of 0-15.
 int 		snd_SfxVolume = 15;
 
-// Maximum volume of music. Useless so far.
+// Music slider range is 0..15.
 int 		snd_MusicVolume = 15; 
 
 
@@ -171,7 +171,6 @@ void S_Init
   I_SetChannels();
   
   S_SetSfxVolume(sfxVolume);
-  // No music with Linux - another dummy.
   S_SetMusicVolume(musicVolume);
 
   // Allocating the internal channels for mixing
@@ -212,7 +211,7 @@ void S_Start(void)
       S_StopChannel(cnum);
   
   // start new music for the level
-  mus_paused = 0;
+  S_ResumeSound();
   
   if (gamemode == commercial)
     mnum = mus_runnin + gamemap - 1;
@@ -607,11 +606,10 @@ void S_UpdateSounds(void* listener_p)
 	    }
 	}
     }
-    // kill music if it is a single-play && finished
-    // if (	mus_playing
-    //      && !I_QrySongPlaying(mus_playing->handle)
-    //      && !mus_paused )
-    // S_StopMusic();
+#ifdef USE_SDL2
+    if (mus_playing && !I_QrySongPlaying(mus_playing->handle))
+        S_StopMusic();
+#endif
 }
 
 
@@ -623,7 +621,6 @@ void S_SetMusicVolume(int volume)
 		volume);
     }    
 
-    I_SetMusicVolume(127);
     I_SetMusicVolume(volume);
     snd_MusicVolume = volume;
 }
@@ -660,26 +657,42 @@ S_ChangeMusic
 	 || (musicnum >= NUMMUSIC) )
     {
 	I_Error("Bad music number %d", musicnum);
+        return;
     }
-    else
-	music = &S_music[musicnum];
+    music = &S_music[musicnum];
 
-    if (mus_playing == music)
-	return;
+#ifdef USE_SDL2
+    if (!I_MusicEnabled())
+        return;
+#endif
+    if (mus_playing == music && I_QrySongPlaying(music->handle))
+        return;
 
     // shutdown old music
     S_StopMusic();
 
-    // get lumpnum if neccessary
+    // A custom WAD may omit music. Keep the sound effects available.
     if (!music->lumpnum)
     {
-	sprintf(namebuf, "d_%s", music->name);
-	music->lumpnum = W_GetNumForName(namebuf);
+        snprintf(namebuf, sizeof(namebuf), "d_%s", music->name);
+        int lump = W_CheckNumForName(namebuf);
+        if (lump < 0)
+        {
+            fprintf(stderr, "Missing music lump %s\n", namebuf);
+            return;
+        }
+        music->lumpnum = lump;
     }
 
     // load & register it
     music->data = (void *) W_CacheLumpNum(music->lumpnum, PU_MUSIC);
-    music->handle = I_RegisterSong(music->data);
+    music->handle = I_RegisterSong(music->data, W_LumpLength(music->lumpnum));
+    if (!music->handle)
+    {
+        Z_ChangeTag(music->data, PU_CACHE);
+        music->data = NULL;
+        return;
+    }
 
     // play it
     I_PlaySong(music->handle, looping);
@@ -692,8 +705,7 @@ void S_StopMusic(void)
 {
     if (mus_playing)
     {
-	if (mus_paused)
-	    I_ResumeSong(mus_playing->handle);
+        mus_paused = false;
 
 	I_StopSong(mus_playing->handle);
 	I_UnRegisterSong(mus_playing->handle);

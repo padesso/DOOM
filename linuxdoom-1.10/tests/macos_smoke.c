@@ -37,10 +37,13 @@ static void WriteFixture(void)
     };
     static const byte palette[768] = {[42 * 3] = 255};
     static const byte sound[9] = {3,0,17,43,1,0,0,0,200};
+    // One tick of silence to exercise the game's song selection and lifetime.
+    static const byte score[] = {'M','U','S',26, 3,0, 16,0, 0,0,0,0,0,0,0,0, 0xd0,1,0x60};
     static const struct { char name[8]; const byte *data; int size; } lumps[] = {
         {"PNAMES", names, sizeof(names)}, {"TEST", patch, sizeof(patch)},
         {"TEXTURE1", texture, sizeof(texture)}, {"PLAYPAL", palette, sizeof(palette)},
         {"COLORMAP", palette, 256}, {"DSPISTOL", sound, sizeof(sound)},
+        {"D_INTRO", score, sizeof(score)}, {"D_E1M1", score, sizeof(score)},
         {"S_START"}, {"S_END"}, {"F_START"}, {"F_END"}
     };
     enum { count = sizeof(lumps) / sizeof(*lumps) };
@@ -130,6 +133,28 @@ static void CheckLargeSave(void)
     free(save.data);
 }
 
+static void CheckMusic(void)
+{
+    float output[1024] = {0};
+    S_StartMusic(mus_intro);
+    assert(I_QrySongPlaying(S_music[mus_intro].handle));
+    S_PauseSound();
+    I_MixMusic(output, 512);
+    assert(I_QrySongPlaying(S_music[mus_intro].handle));
+    S_ResumeSound();
+    I_MixMusic(output, 512);
+    S_UpdateSounds(NULL);
+    assert(!S_music[mus_intro].data);
+
+    S_ChangeMusic(mus_e1m1, true);
+    I_MixMusic(output, 512);
+    assert(I_QrySongPlaying(S_music[mus_e1m1].handle));
+    S_ChangeMusic(mus_intro, false);
+    assert(!S_music[mus_e1m1].data && S_music[mus_intro].data);
+    S_StopMusic();
+    assert(!S_music[mus_intro].data);
+}
+
 static void CheckPositionalSound(void)
 {
     mobj_t listener = {0};
@@ -176,6 +201,7 @@ int main(int argc, char **argv)
 
     I_InitSound();
     S_Init(15, 0);
+    CheckMusic();
     CheckPositionalSound();
     int handle = I_StartSound(sfx_chgun, 15, 128, 128, 0);
     assert(I_SoundIsPlaying(handle));
@@ -236,6 +262,7 @@ int main(int argc, char **argv)
     assert(eventhead == before + 1 && events[before].data1 == KEY_BACKSPACE);
     chat_on = false;
     Z_CheckHeap();
+    I_ShutdownMusic();
     I_ShutdownSound();
     I_ShutdownGraphics();
     puts("\nMac smoke test passed");
