@@ -1,0 +1,6 @@
+/linuxdoom-1.10/linux/
+/linuxdoom-1.10/macos/
+*.[Ww][Aa][Dd]
+doomsav*.dsg
+doom*.pcx
+debug*.txt

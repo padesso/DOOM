@@ -1,0 +1,42 @@
+# DOOM on macOS
+
+This fork builds the original Linux DOOM 1.10 engine with Apple Clang and SDL2.
+The [original release notes](README.TXT) and [license](LICENSE.TXT) are preserved.
+
+## Build and check
+
+Install the Xcode command line tools and Homebrew, then run these commands from the repository root.
+
+```sh
+brew install sdl2
+make -C linuxdoom-1.10 -j4
+make -C linuxdoom-1.10 check
+```
+
+The checks verify the missing-IWAD diagnostic, then use a temporary synthetic WAD
+and SDL's dummy drivers to test rendering, keyboard and mouse input, sound effects,
+configuration, save round trips and large saves.
+No game data is required. Use `make -C linuxdoom-1.10 clean` to remove build products.
+
+## Run with your game data
+
+Use a trusted classic IWAD from your own installation. Set `DOOMWADDIR` to
+the directory containing the file. For example, if you have a copy of
+`doom.wad` in `~/Games/DOOM`, run this from the repository root.
+
+```sh
+DOOMWADDIR="$HOME/Games/DOOM" ./linuxdoom-1.10/macos/doom
+```
+
+Without `DOOMWADDIR` the engine searches the working directory.
+If multiple games are present, it prefers `doom2.wad` over `doom.wad`.
+On a case-sensitive volume use lowercase filenames. Use `doomu.wad` for
+Ultimate DOOM with episode four.
+
+Use the arrow keys to move and turn, Control to fire, Space to use, Shift
+to run and Escape for the menu. Append `-nomouse` to leave the pointer free.
+Settings go to `~/.doomrc` by default. Save games use the engine's native
+struct layout, so keep them separate from saves made by other builds.
+
+The Mac build uses SDL2 for windowing, input and sound effects. The original
+release's music functions remain stubs. Treat WADs and saves as trusted input.

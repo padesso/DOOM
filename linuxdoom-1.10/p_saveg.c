@@ -24,6 +24,9 @@
 static const char
 rcsid[] = "$Id: p_tick.c,v 1.4 1997/02/03 16:47:55 b1 Exp $";
 
+#include <limits.h>
+#include <stdlib.h>
+#include "p_saveg.h"
 #include "i_system.h"
 #include "z_zone.h"
 #include "p_local.h"
@@ -35,16 +38,48 @@ rcsid[] = "$Id: p_tick.c,v 1.4 1997/02/03 16:47:55 b1 Exp $";
 byte*		save_p;
 
 
-// Pads save_p to a 4-byte boundary
+// M_WriteFile takes a signed int length. Check before adding or growing.
+byte *P_ReserveSave(savewriter_t *save, size_t bytes)
+{
+    if (save->length > INT_MAX || bytes > INT_MAX - save->length)
+        I_Error("Savegame too large");
+
+    size_t needed = save->length + bytes;
+    if (needed > save->capacity)
+    {
+        size_t capacity = save->capacity ? save->capacity : 4096;
+        while (capacity < needed)
+            capacity = capacity > INT_MAX / 2 ? INT_MAX : capacity * 2;
+        byte *data = realloc(save->data, capacity);
+        if (!data)
+            I_Error("Out of memory writing savegame");
+        save->data = data;
+        save->capacity = capacity;
+    }
+    byte *dest = save->data + save->length;
+    save->length = needed;
+    return dest;
+}
+
+static void *SaveRecord(savewriter_t *save, const void *source, size_t size)
+{
+    // Mirror the loader's pointer alignment, including after a type marker.
+    size_t padding = -save->length & (sizeof(void *) - 1);
+    if (padding)
+        memset(P_ReserveSave(save, padding), 0, padding);
+    return memcpy(P_ReserveSave(save, size), source, size);
+}
+
+// Pads save_p to a pointer boundary
 //  so that the load/save works on SGI&Gecko.
-#define PADSAVEP()	save_p += (4 - ((int) save_p & 3)) & 3
+#define PADSAVEP()	save_p += -(uintptr_t)save_p & (sizeof(void *) - 1)
 
 
 
 //
 // P_ArchivePlayers
 //
-void P_ArchivePlayers (void)
+void P_ArchivePlayers (savewriter_t *save)
 {
     int		i;
     int		j;
@@ -55,11 +90,7 @@ void P_ArchivePlayers (void)
 	if (!playeringame[i])
 	    continue;
 	
-	PADSAVEP();
-
-	dest = (player_t *)save_p;
-	memcpy (dest,&players[i],sizeof(player_t));
-	save_p += sizeof(player_t);
+	dest = SaveRecord(save, &players[i], sizeof(*dest));
 	for (j=0 ; j<NUMPSPRITES ; j++)
 	{
 	    if (dest->psprites[j].state)
@@ -101,7 +132,7 @@ void P_UnArchivePlayers (void)
 	    if (players[i]. psprites[j].state)
 	    {
 		players[i]. psprites[j].state 
-		    = &states[ (int)players[i].psprites[j].state ];
+		    = &states[ (uintptr_t)players[i].psprites[j].state ];
 	    }
 	}
     }
@@ -111,7 +142,7 @@ void P_UnArchivePlayers (void)
 //
 // P_ArchiveWorld
 //
-void P_ArchiveWorld (void)
+void P_ArchiveWorld (savewriter_t *save)
 {
     int			i;
     int			j;
@@ -120,11 +151,11 @@ void P_ArchiveWorld (void)
     side_t*		si;
     short*		put;
 	
-    put = (short *)save_p;
     
     // do sectors
     for (i=0, sec = sectors ; i<numsectors ; i++,sec++)
     {
+	put = (short *)P_ReserveSave(save, 7 * sizeof(*put));
 	*put++ = sec->floorheight >> FRACBITS;
 	*put++ = sec->ceilingheight >> FRACBITS;
 	*put++ = sec->floorpic;
@@ -138,6 +169,7 @@ void P_ArchiveWorld (void)
     // do lines
     for (i=0, li = lines ; i<numlines ; i++,li++)
     {
+	put = (short *)P_ReserveSave(save, 3 * sizeof(*put));
 	*put++ = li->flags;
 	*put++ = li->special;
 	*put++ = li->tag;
@@ -148,6 +180,7 @@ void P_ArchiveWorld (void)
 	    
 	    si = &sides[li->sidenum[j]];
 
+	    put = (short *)P_ReserveSave(save, 5 * sizeof(*put));
 	    *put++ = si->textureoffset >> FRACBITS;
 	    *put++ = si->rowoffset >> FRACBITS;
 	    *put++ = si->toptexture;
@@ -156,7 +189,6 @@ void P_ArchiveWorld (void)
 	}
     }
 	
-    save_p = (byte *)put;
 }
 
 
@@ -229,7 +261,7 @@ typedef enum
 //
 // P_ArchiveThinkers
 //
-void P_ArchiveThinkers (void)
+void P_ArchiveThinkers (savewriter_t *save)
 {
     thinker_t*		th;
     mobj_t*		mobj;
@@ -239,11 +271,8 @@ void P_ArchiveThinkers (void)
     {
 	if (th->function.acp1 == (actionf_p1)P_MobjThinker)
 	{
-	    *save_p++ = tc_mobj;
-	    PADSAVEP();
-	    mobj = (mobj_t *)save_p;
-	    memcpy (mobj, th, sizeof(*mobj));
-	    save_p += sizeof(*mobj);
+	    *P_ReserveSave(save, 1) = tc_mobj;
+	    mobj = SaveRecord(save, th, sizeof(*mobj));
 	    mobj->state = (state_t *)(mobj->state - states);
 	    
 	    if (mobj->player)
@@ -255,7 +284,7 @@ void P_ArchiveThinkers (void)
     }
 
     // add a terminating marker
-    *save_p++ = tc_end;	
+    *P_ReserveSave(save, 1) = tc_end;
 }
 
 
@@ -299,11 +328,11 @@ void P_UnArchiveThinkers (void)
 	    mobj = Z_Malloc (sizeof(*mobj), PU_LEVEL, NULL);
 	    memcpy (mobj, save_p, sizeof(*mobj));
 	    save_p += sizeof(*mobj);
-	    mobj->state = &states[(int)mobj->state];
+	    mobj->state = &states[(uintptr_t)mobj->state];
 	    mobj->target = NULL;
 	    if (mobj->player)
 	    {
-		mobj->player = &players[(int)mobj->player-1];
+		mobj->player = &players[(uintptr_t)mobj->player-1];
 		mobj->player->mo = mobj;
 	    }
 	    P_SetThingPosition (mobj);
@@ -352,7 +381,7 @@ enum
 // T_Glow, (glow_t: sector_t *),
 // T_PlatRaise, (plat_t: sector_t *), - active list
 //
-void P_ArchiveSpecials (void)
+void P_ArchiveSpecials (savewriter_t *save)
 {
     thinker_t*		th;
     ceiling_t*		ceiling;
@@ -375,11 +404,8 @@ void P_ArchiveSpecials (void)
 	    
 	    if (i<MAXCEILINGS)
 	    {
-		*save_p++ = tc_ceiling;
-		PADSAVEP();
-		ceiling = (ceiling_t *)save_p;
-		memcpy (ceiling, th, sizeof(*ceiling));
-		save_p += sizeof(*ceiling);
+		*P_ReserveSave(save, 1) = tc_ceiling;
+		ceiling = SaveRecord(save, th, sizeof(*ceiling));
 		ceiling->sector = (sector_t *)(ceiling->sector - sectors);
 	    }
 	    continue;
@@ -387,84 +413,63 @@ void P_ArchiveSpecials (void)
 			
 	if (th->function.acp1 == (actionf_p1)T_MoveCeiling)
 	{
-	    *save_p++ = tc_ceiling;
-	    PADSAVEP();
-	    ceiling = (ceiling_t *)save_p;
-	    memcpy (ceiling, th, sizeof(*ceiling));
-	    save_p += sizeof(*ceiling);
+	    *P_ReserveSave(save, 1) = tc_ceiling;
+	    ceiling = SaveRecord(save, th, sizeof(*ceiling));
 	    ceiling->sector = (sector_t *)(ceiling->sector - sectors);
 	    continue;
 	}
 			
 	if (th->function.acp1 == (actionf_p1)T_VerticalDoor)
 	{
-	    *save_p++ = tc_door;
-	    PADSAVEP();
-	    door = (vldoor_t *)save_p;
-	    memcpy (door, th, sizeof(*door));
-	    save_p += sizeof(*door);
+	    *P_ReserveSave(save, 1) = tc_door;
+	    door = SaveRecord(save, th, sizeof(*door));
 	    door->sector = (sector_t *)(door->sector - sectors);
 	    continue;
 	}
 			
 	if (th->function.acp1 == (actionf_p1)T_MoveFloor)
 	{
-	    *save_p++ = tc_floor;
-	    PADSAVEP();
-	    floor = (floormove_t *)save_p;
-	    memcpy (floor, th, sizeof(*floor));
-	    save_p += sizeof(*floor);
+	    *P_ReserveSave(save, 1) = tc_floor;
+	    floor = SaveRecord(save, th, sizeof(*floor));
 	    floor->sector = (sector_t *)(floor->sector - sectors);
 	    continue;
 	}
 			
 	if (th->function.acp1 == (actionf_p1)T_PlatRaise)
 	{
-	    *save_p++ = tc_plat;
-	    PADSAVEP();
-	    plat = (plat_t *)save_p;
-	    memcpy (plat, th, sizeof(*plat));
-	    save_p += sizeof(*plat);
+	    *P_ReserveSave(save, 1) = tc_plat;
+	    plat = SaveRecord(save, th, sizeof(*plat));
 	    plat->sector = (sector_t *)(plat->sector - sectors);
 	    continue;
 	}
 			
 	if (th->function.acp1 == (actionf_p1)T_LightFlash)
 	{
-	    *save_p++ = tc_flash;
-	    PADSAVEP();
-	    flash = (lightflash_t *)save_p;
-	    memcpy (flash, th, sizeof(*flash));
-	    save_p += sizeof(*flash);
+	    *P_ReserveSave(save, 1) = tc_flash;
+	    flash = SaveRecord(save, th, sizeof(*flash));
 	    flash->sector = (sector_t *)(flash->sector - sectors);
 	    continue;
 	}
 			
 	if (th->function.acp1 == (actionf_p1)T_StrobeFlash)
 	{
-	    *save_p++ = tc_strobe;
-	    PADSAVEP();
-	    strobe = (strobe_t *)save_p;
-	    memcpy (strobe, th, sizeof(*strobe));
-	    save_p += sizeof(*strobe);
+	    *P_ReserveSave(save, 1) = tc_strobe;
+	    strobe = SaveRecord(save, th, sizeof(*strobe));
 	    strobe->sector = (sector_t *)(strobe->sector - sectors);
 	    continue;
 	}
 			
 	if (th->function.acp1 == (actionf_p1)T_Glow)
 	{
-	    *save_p++ = tc_glow;
-	    PADSAVEP();
-	    glow = (glow_t *)save_p;
-	    memcpy (glow, th, sizeof(*glow));
-	    save_p += sizeof(*glow);
+	    *P_ReserveSave(save, 1) = tc_glow;
+	    glow = SaveRecord(save, th, sizeof(*glow));
 	    glow->sector = (sector_t *)(glow->sector - sectors);
 	    continue;
 	}
     }
 	
     // add a terminating marker
-    *save_p++ = tc_endspecials;	
+    *P_ReserveSave(save, 1) = tc_endspecials;
 
 }
 
@@ -498,7 +503,7 @@ void P_UnArchiveSpecials (void)
 	    ceiling = Z_Malloc (sizeof(*ceiling), PU_LEVEL, NULL);
 	    memcpy (ceiling, save_p, sizeof(*ceiling));
 	    save_p += sizeof(*ceiling);
-	    ceiling->sector = &sectors[(int)ceiling->sector];
+	    ceiling->sector = &sectors[(uintptr_t)ceiling->sector];
 	    ceiling->sector->specialdata = ceiling;
 
 	    if (ceiling->thinker.function.acp1)
@@ -513,7 +518,7 @@ void P_UnArchiveSpecials (void)
 	    door = Z_Malloc (sizeof(*door), PU_LEVEL, NULL);
 	    memcpy (door, save_p, sizeof(*door));
 	    save_p += sizeof(*door);
-	    door->sector = &sectors[(int)door->sector];
+	    door->sector = &sectors[(uintptr_t)door->sector];
 	    door->sector->specialdata = door;
 	    door->thinker.function.acp1 = (actionf_p1)T_VerticalDoor;
 	    P_AddThinker (&door->thinker);
@@ -524,7 +529,7 @@ void P_UnArchiveSpecials (void)
 	    floor = Z_Malloc (sizeof(*floor), PU_LEVEL, NULL);
 	    memcpy (floor, save_p, sizeof(*floor));
 	    save_p += sizeof(*floor);
-	    floor->sector = &sectors[(int)floor->sector];
+	    floor->sector = &sectors[(uintptr_t)floor->sector];
 	    floor->sector->specialdata = floor;
 	    floor->thinker.function.acp1 = (actionf_p1)T_MoveFloor;
 	    P_AddThinker (&floor->thinker);
@@ -535,7 +540,7 @@ void P_UnArchiveSpecials (void)
 	    plat = Z_Malloc (sizeof(*plat), PU_LEVEL, NULL);
 	    memcpy (plat, save_p, sizeof(*plat));
 	    save_p += sizeof(*plat);
-	    plat->sector = &sectors[(int)plat->sector];
+	    plat->sector = &sectors[(uintptr_t)plat->sector];
 	    plat->sector->specialdata = plat;
 
 	    if (plat->thinker.function.acp1)
@@ -550,7 +555,7 @@ void P_UnArchiveSpecials (void)
 	    flash = Z_Malloc (sizeof(*flash), PU_LEVEL, NULL);
 	    memcpy (flash, save_p, sizeof(*flash));
 	    save_p += sizeof(*flash);
-	    flash->sector = &sectors[(int)flash->sector];
+	    flash->sector = &sectors[(uintptr_t)flash->sector];
 	    flash->thinker.function.acp1 = (actionf_p1)T_LightFlash;
 	    P_AddThinker (&flash->thinker);
 	    break;
@@ -560,7 +565,7 @@ void P_UnArchiveSpecials (void)
 	    strobe = Z_Malloc (sizeof(*strobe), PU_LEVEL, NULL);
 	    memcpy (strobe, save_p, sizeof(*strobe));
 	    save_p += sizeof(*strobe);
-	    strobe->sector = &sectors[(int)strobe->sector];
+	    strobe->sector = &sectors[(uintptr_t)strobe->sector];
 	    strobe->thinker.function.acp1 = (actionf_p1)T_StrobeFlash;
 	    P_AddThinker (&strobe->thinker);
 	    break;
@@ -570,7 +575,7 @@ void P_UnArchiveSpecials (void)
 	    glow = Z_Malloc (sizeof(*glow), PU_LEVEL, NULL);
 	    memcpy (glow, save_p, sizeof(*glow));
 	    save_p += sizeof(*glow);
-	    glow->sector = &sectors[(int)glow->sector];
+	    glow->sector = &sectors[(uintptr_t)glow->sector];
 	    glow->thinker.function.acp1 = (actionf_p1)T_Glow;
 	    P_AddThinker (&glow->thinker);
 	    break;

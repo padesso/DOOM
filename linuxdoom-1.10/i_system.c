@@ -125,7 +125,14 @@ void I_Quit (void)
 
 void I_WaitVBL(int count)
 {
-#ifdef SGI
+#ifdef USE_SDL2
+    // The quit menu waits here without returning to the main loop.
+    while (count-- > 0)
+    {
+        I_SubmitSound();
+        usleep(1000000 / 70);
+    }
+#elif defined(SGI)
     sginap(1);                                           
 #else
 #ifdef SUN

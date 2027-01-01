@@ -71,7 +71,6 @@ rcsid[] = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 #include "g_game.h"
 
 
-#define SAVEGAMESIZE	0x2c000
 #define SAVESTRINGSIZE	24
 
 
@@ -492,8 +491,8 @@ void G_DoLoadLevel (void)
     joyxmove = joyymove = 0; 
     mousex = mousey = 0; 
     sendpause = sendsave = paused = false; 
-    memset (mousebuttons, 0, sizeof(mousebuttons)); 
-    memset (joybuttons, 0, sizeof(joybuttons)); 
+    memset (mousearray, 0, sizeof(mousearray));
+    memset (joyarray, 0, sizeof(joyarray));
 } 
  
  
@@ -1271,54 +1270,40 @@ void G_DoSaveGame (void)
 { 
     char	name[100]; 
     char	name2[VERSIONSIZE]; 
-    char*	description; 
-    int		length; 
-    int		i; 
-	
+    savewriter_t save = {0};
+    int i;
+
     if (M_CheckParm("-cdrom"))
 	sprintf(name,"c:\\doomdata\\"SAVEGAMENAME"%d.dsg",savegameslot);
     else
 	sprintf (name,SAVEGAMENAME"%d.dsg",savegameslot); 
-    description = savedescription; 
-	 
-    save_p = savebuffer = screens[1]+0x4000; 
-	 
-    memcpy (save_p, description, SAVESTRINGSIZE); 
-    save_p += SAVESTRINGSIZE; 
-    memset (name2,0,sizeof(name2)); 
-    sprintf (name2,"version %i",VERSION); 
-    memcpy (save_p, name2, VERSIONSIZE); 
-    save_p += VERSIONSIZE; 
-	 
-    *save_p++ = gameskill; 
-    *save_p++ = gameepisode; 
-    *save_p++ = gamemap; 
-    for (i=0 ; i<MAXPLAYERS ; i++) 
-	*save_p++ = playeringame[i]; 
-    *save_p++ = leveltime>>16; 
-    *save_p++ = leveltime>>8; 
-    *save_p++ = leveltime; 
- 
-    P_ArchivePlayers (); 
-    P_ArchiveWorld (); 
-    P_ArchiveThinkers (); 
-    P_ArchiveSpecials (); 
-	 
-    *save_p++ = 0x1d;		// consistancy marker 
-	 
-    length = save_p - savebuffer; 
-    if (length > SAVEGAMESIZE) 
-	I_Error ("Savegame buffer overrun"); 
-    M_WriteFile (name, savebuffer, length); 
-    gameaction = ga_nothing; 
-    savedescription[0] = 0;		 
-	 
-    players[consoleplayer].message = GGSAVED; 
 
-    // draw the pattern into the back screen
-    R_FillBackScreen ();	
-} 
- 
+    memcpy(P_ReserveSave(&save, SAVESTRINGSIZE), savedescription, SAVESTRINGSIZE);
+    memset(name2, 0, sizeof(name2));
+    snprintf(name2, sizeof(name2), "version %i", VERSION);
+    memcpy(P_ReserveSave(&save, VERSIONSIZE), name2, VERSIONSIZE);
+    *P_ReserveSave(&save, 1) = gameskill;
+    *P_ReserveSave(&save, 1) = gameepisode;
+    *P_ReserveSave(&save, 1) = gamemap;
+    for (i = 0; i < MAXPLAYERS; i++)
+        *P_ReserveSave(&save, 1) = playeringame[i];
+    *P_ReserveSave(&save, 1) = leveltime >> 16;
+    *P_ReserveSave(&save, 1) = leveltime >> 8;
+    *P_ReserveSave(&save, 1) = leveltime;
+
+    P_ArchivePlayers(&save);
+    P_ArchiveWorld(&save);
+    P_ArchiveThinkers(&save);
+    P_ArchiveSpecials(&save);
+    *P_ReserveSave(&save, 1) = 0x1d;
+
+    boolean written = M_WriteFile(name, save.data, (int)save.length);
+    free(save.data);
+    gameaction = ga_nothing;
+    savedescription[0] = 0;
+    players[consoleplayer].message = written ? GGSAVED : "Save failed";
+}
+
 
 //
 // G_InitNew

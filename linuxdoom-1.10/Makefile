@@ -4,6 +4,23 @@
 #
 # $Log:$
 #
+PLATFORM := $(shell uname -s)
+ifeq ($(PLATFORM),Darwin)
+CC=clang
+SDL_CONFIG ?= sdl2-config
+CFLAGS=-g -Wall -Wno-unused-const-variable -std=gnu11 -fwrapv -fno-strict-aliasing -DNORMALUNIX -DUSE_SDL2
+ifneq ($(MAKECMDGOALS),clean)
+ifeq ($(shell command -v $(SDL_CONFIG)),)
+$(error SDL2 is required. Run brew install sdl2 or set SDL_CONFIG)
+endif
+SDL_CFLAGS := $(shell $(SDL_CONFIG) --cflags)
+CPPFLAGS += $(SDL_CFLAGS)
+LIBS := $(shell $(SDL_CONFIG) --libs)
+endif
+O=macos
+VIDEO=i_video_sdl
+TARGET=$(O)/doom
+else
 CC=  gcc  # gcc or g++
 
 CFLAGS=-g -Wall -DNORMALUNIX -DLINUX # -DUSEASM 
@@ -12,6 +29,9 @@ LIBS=-lXext -lX11 -lnsl -lm
 
 # subdirectory for objects
 O=linux
+VIDEO=i_video
+TARGET=$(O)/linuxxdoom
+endif
 
 # not too sophisticated dependency
 OBJS=				\
@@ -20,7 +40,7 @@ OBJS=				\
 		$(O)/dstrings.o		\
 		$(O)/i_system.o		\
 		$(O)/i_sound.o		\
-		$(O)/i_video.o		\
+		$(O)/$(VIDEO).o		\
 		$(O)/i_net.o			\
 		$(O)/tables.o			\
 		$(O)/f_finale.o		\
@@ -77,19 +97,42 @@ OBJS=				\
 		$(O)/info.o				\
 		$(O)/sounds.o
 
-all:	 $(O)/linuxxdoom
+.PHONY: all clean
+all: $(TARGET)
 
 clean:
-	rm -f *.o *~ *.flc
-	rm -f linux/*
+	rm -f $(O)/*.o $(O)/*.d $(TARGET) $(O)/smoke
 
-$(O)/linuxxdoom:	$(OBJS) $(O)/i_main.o
+$(TARGET):	$(OBJS) $(O)/i_main.o
 	$(CC) $(CFLAGS) $(LDFLAGS) $(OBJS) $(O)/i_main.o \
-	-o $(O)/linuxxdoom $(LIBS)
+	-o $@ $(LIBS)
 
-$(O)/%.o:	%.c
-	$(CC) $(CFLAGS) -c $< -o $@
+$(O):
+	mkdir -p $@
+
+$(O)/%.o: %.c | $(O)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
+
+-include $(O)/*.d
 
 #############################################################
 #
 #############################################################
+ifeq ($(PLATFORM),Darwin)
+.PHONY: check
+check: $(TARGET) $(O)/smoke
+	@set -e; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	cd "$$tmp"; \
+	export HOME="$$tmp" DOOMWADDIR="$$tmp"; \
+	if "$(CURDIR)/$(TARGET)" -nomouse >startup.log 2>&1; then exit 1; fi; \
+	grep -q 'No IWAD found' startup.log || { cat startup.log; exit 1; }; \
+	printf 'mouse_sensitivity 7\nchatmacro0 "Mac test"  \t\nchatmacro1 "space "  \n' > test.cfg; \
+	SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$(CURDIR)/$(O)/smoke" -config test.cfg; \
+	grep -q 'chatmacro0.*"Mac test"' test.cfg
+
+$(O)/smoke: $(OBJS) $(O)/macos_smoke.o
+	$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@ $(LIBS)
+
+vpath macos_smoke.c tests
+$(O)/macos_smoke.o: CPPFLAGS += -I.
+endif

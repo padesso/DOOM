@@ -29,15 +29,28 @@
 #endif
 
 
+#include <stddef.h>
+#include "doomtype.h"
+
+typedef struct
+{
+    byte *data;
+    size_t length;
+    size_t capacity;
+} savewriter_t;
+
+// Returned storage is valid until the next reservation.
+byte *P_ReserveSave(savewriter_t *save, size_t bytes);
+
 // Persistent storage/archiving.
 // These are the load / save game routines.
-void P_ArchivePlayers (void);
+void P_ArchivePlayers (savewriter_t *save);
 void P_UnArchivePlayers (void);
-void P_ArchiveWorld (void);
+void P_ArchiveWorld (savewriter_t *save);
 void P_UnArchiveWorld (void);
-void P_ArchiveThinkers (void);
+void P_ArchiveThinkers (savewriter_t *save);
 void P_UnArchiveThinkers (void);
-void P_ArchiveSpecials (void);
+void P_ArchiveSpecials (savewriter_t *save);
 void P_UnArchiveSpecials (void);
 
 extern byte*		save_p; 
