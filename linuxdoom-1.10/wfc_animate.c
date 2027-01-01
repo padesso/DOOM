@@ -37,12 +37,12 @@ boolean WFC_Apply(room_t *r)
     int depth = (r->index ? mo->y : -mo->y) / FRACUNIT - 320;
     if (depth >= 0 && depth < 1280)
     {
-        int col = (mo->x / FRACUNIT + 640) / 32;
+        int col = (mo->x / FRACUNIT + 640) / TILE;
         if (col < 0 || col >= GRID)
             return false;
         for (;;)
         {
-            tile_t *tile = &r->tiles[depth / 32 * GRID + col];
+            tile_t *tile = &r->tiles[depth / TILE * GRID + col];
             for (int k = 0; k < tile->count; k++)
             {
                 architecture_t a = r->cells[tile->ids[k]].next;
@@ -111,7 +111,7 @@ boolean WFC_Apply(room_t *r)
     for (int i = 0; i < lab->count; i++)
     {
         cell_t *c = &r->cells[i];
-        if (memcmp(&c->current, &c->next, sizeof(c->next)))
+        if (!WFC_Same(c->current, c->next))
             writeState(c, c->next);
         c->current = c->next;
     }

@@ -80,6 +80,7 @@ static void occupancy(room_t *r)
     else if (!r->occupied && id / lab->count == r->index && depth >= 8 * FRACUNIT)
     {
         r->occupied = true;
+        r->replay = false;
         if (r->phase == RECONSTRUCTING)
             r->phase = RESTORING;
         else if (r->phase == RELEASED || r->phase == SOLVING || r->phase == VALIDATING)
@@ -102,6 +103,7 @@ static void advance(room_t *r, int direction)
     r->position = next;
     if (next == 0)
     {
+        r->paused = false;
         r->phase = r->replay ? RECONSTRUCTING : STABLE;
         r->valid = r->replay || !lab->discard;
         r->replay = false;
@@ -112,6 +114,7 @@ static void advance(room_t *r, int direction)
             r->cells[i].original = r->cells[i].current;
         r->seed = r->targetSeed;
         r->profile = r->nextProfile;
+        r->paused = false;
         r->phase = COMMITTED;
         r->valid = false;
         r->replay = false;
@@ -161,4 +164,97 @@ void WFC_Tick(void)
             break;
         }
     }
+}
+
+// Leave menu function keys, automap and screen-size shortcuts alone.
+// Input only requests state changes. Physical writes stay on the ticker.
+int WFC_Key(int key)
+{
+    if (!lab)
+        return 0;
+    room_t *r = lab->rooms + lab->selected;
+    switch (key)
+    {
+    case 'u':
+        lab->selected ^= 1;
+        break;
+    case 'i':
+        r->selection = (r->selection + 2) % (PROFILES + 1) - 1;
+        break;
+    case 'g':
+    case 'o':
+        if (r->position == 0 && r->phase == STABLE)
+        {
+            r->valid = false;
+            if (key == 'o')
+                r->nonce += 0x9e3779b9u;
+            release(r);
+            r->paused = false;
+        }
+        break;
+    case 'h':
+        r->step = 0;
+        r->replay = false;
+        if (r->valid)
+            r->phase = RECONSTRUCTING;
+        r->paused = false;
+        break;
+    case 'j':
+        if (r->valid)
+            r->phase = r->phase == RECONSTRUCTING ? RESTORING : RECONSTRUCTING;
+        r->replay = false;
+        break;
+    case 'k':
+        r->paused = !r->paused;
+        break;
+    case '[':
+    case ']':
+        if (r->valid)
+        {
+            r->step = key == ']' ? 1 : -1;
+            r->paused = true;
+            r->phase = r->step > 0 ? RECONSTRUCTING : RESTORING;
+        }
+        break;
+    case ',':
+        if (lab->speed > 1)
+            lab->speed /= 2;
+        break;
+    case '.':
+        if (lab->speed < 16)
+            lab->speed *= 2;
+        break;
+    case 'p':
+    case 'y':
+        r->step = 0;
+        if (r->valid)
+        {
+            r->phase = RESTORING;
+            r->paused = false;
+            r->replay = key == 'y';
+        }
+        else if (r->phase != COMMITTED)
+        {
+            r->phase = STABLE;
+            r->paused = false;
+        }
+        break;
+    case 'b':
+        if (!lab->rooms[0].position && !lab->rooms[1].position)
+            lab->euclidean = !lab->euclidean;
+        break;
+    case 'l':
+        lab->dark = !lab->dark;
+        break;
+    case 'v':
+        lab->diagnostics = !lab->diagnostics;
+        break;
+    case 'n':
+        lab->diagnostics = true;
+        lab->view = (lab->view + 1) % 11;
+        break;
+    default:
+        return 0;
+    }
+    return 1;
 }

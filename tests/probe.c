@@ -21,6 +21,7 @@
 #include "st_stuff.h"
 #include "v_video.h"
 #include "w_wad.h"
+#include "wfc.h"
 #include "z_zone.h"
 
 extern void D_CheckNetGame(void);
@@ -42,7 +43,7 @@ static int render(player_t *player, int label)
         if (lastvisplane - visplanes > planes) planes = lastvisplane - visplanes;
         if (ds_p - drawsegs > draws) draws = ds_p - drawsegs;
         if (lastopening - openings > slots) slots = lastopening - openings;
-        if (planes >= 128 || draws >= MAXDRAWSEGS || slots >= SCREENWIDTH*64)
+        if (planes >= (WFC_Active() ? WFC_PLANES : 128) || draws >= MAXDRAWSEGS || slots >= SCREENWIDTH*64)
             return 1;
         if (i == 1 && label >= 0) {
             char path[64];
@@ -59,7 +60,6 @@ static int render(player_t *player, int label)
 
 static void setup(int argc, char **argv)
 {
-
     myargc = argc;
     myargv = argv;
     gamemode = retail;

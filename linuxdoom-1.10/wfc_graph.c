@@ -7,6 +7,7 @@
 #include "z_zone.h"
 
 lab_t *lab;
+int WFC_Active(void) { return lab != NULL; }
 
 static unsigned word(const byte *p) { return p[0] + 256u * p[1]; }
 static uint32_t number(const byte *p) { return word(p) + (word(p + 2) << 16); }
@@ -19,6 +20,8 @@ static uint32_t digest(uint32_t h, const byte *data, int n)
 
 static boolean theme(theme_t *t, const byte *p)
 {
+    if (p[0] != 'E' || p[1] < '1' || p[1] > '4' || p[2] != 'M' || p[3] < '1' || p[3] > '9')
+        return false;
     memcpy(t->name, p, 4);
     t->light = p[4];
     t->rise = p[5];
@@ -30,6 +33,9 @@ static boolean theme(theme_t *t, const byte *p)
     for (int i = 0; i < 6; i++)
     {
         char name[9] = {0};
+        for (int j = 0; j < 8; j++)
+            if (p[8 + 8 * i + j] > 127)
+                return false;
         memcpy(name, p + 8 + 8 * i, 8);
         if (i < 4)
         {
@@ -147,6 +153,17 @@ static const char *parse(int map, const byte *data, int len)
         c->current.role = p[2];
         if (!geometry(c, i / n))
             return "unexpected sector bounds, special or sidedef";
+        if (i < 2 * n)
+        {
+            fixed_t f = c->current.floor, h = c->current.ceiling;
+            if ((c->lane && p[2] != OPEN) ||
+                !((p[2] == OPEN && f == 0 && h == 128 * FRACUNIT) ||
+                  (p[2] == SOLID && f == 16 * FRACUNIT && h == f) ||
+                  (p[2] == PLATFORM && f == 16 * FRACUNIT && h == 128 * FRACUNIT) ||
+                  (p[2] == RECESSED && f == -8 * FRACUNIT && h == 128 * FRACUNIT) ||
+                  (p[2] == TALL && f == 0 && h == 192 * FRACUNIT)))
+                return "initial role or plane mismatch";
+        }
         if (i >= 2 * n && (!c->lane || c->y != (i == 2 * n ? -256 : i == 2 * n + 1 ? 256 : 0)))
             return "invalid observation zone";
     }
@@ -163,6 +180,8 @@ static const char *parse(int map, const byte *data, int len)
             l->backsector != (b == 65535 ? NULL : lab->cells[b].sector))
             return "edge does not match map";
         boolean portal = b != 65535 && a < 2 * n && b == 2 * n + a / n;
+        if (b != 65535 && a >= 2 * n && b < 2 * n)
+            return "reversed portal side";
         if (word(p + 6) != portal)
             return "wrong portal flag";
         if (portal)

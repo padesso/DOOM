@@ -52,7 +52,8 @@
 #define SIL_TOP			2
 #define SIL_BOTH		3
 
-#define MAXDRAWSEGS		256
+#include "wfc.h"
+#define MAXDRAWSEGS (WFC_Active() ? WFC_DRAWSEGS : 256)
 
 
 

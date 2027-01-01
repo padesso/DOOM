@@ -13,7 +13,9 @@
 enum
 {
     CAP = 256,
-    GRID = 40,
+    TILE = 16,
+    PAD = TILE / 2 + 16,
+    GRID = 1280 / TILE,
     TILES = GRID * GRID,
     DEGREE = 24,
     PROFILES = 6
@@ -35,7 +37,8 @@ typedef enum
 typedef struct
 {
     fixed_t floor, ceiling;
-    short flat, lid, light, wall, role;
+    short flat, lid, light, wall;
+    role_t role;
 } architecture_t;
 typedef struct
 {
@@ -65,12 +68,12 @@ typedef enum
 } phase_t;
 typedef struct
 {
-    int count, ids[16], center;
+    short count, ids[16], center;
 } tile_t;
 typedef struct
 {
     unsigned rng;
-    int attempts, decisions, contradictions, work;
+    int attempts, decisions, contradictions;
     double ms, solid, open, connected, features;
     const char *failure;
 } solver_t;
@@ -104,6 +107,11 @@ typedef struct
     boolean euclidean, dark;
 } lab_t;
 extern lab_t *lab;
+static inline boolean WFC_Same(architecture_t a, architecture_t b)
+{
+    return a.floor == b.floor && a.ceiling == b.ceiling && a.flat == b.flat && a.lid == b.lid &&
+           a.wall == b.wall && a.light == b.light;
+}
 boolean WFC_Apply(room_t *r);
 boolean WFC_Animate(room_t *r, double progress);
 void WFC_Configure(void);

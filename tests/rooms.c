@@ -1,5 +1,6 @@
 // Compiled with the native renderer probe, sharing engine initialization.
 #include <assert.h>
+#include <sys/resource.h>
 #include "wfc_internal.h"
 static unsigned checksum(unsigned h, const void *data, size_t len)
 {
@@ -22,6 +23,8 @@ static unsigned topology(void)
         HASH(lines[i].backsector);
         HASH(lines[i].sidenum);
     }
+    for (int i = 0; i < numsides; i++)
+        HASH(sides[i].sector);
     for (int i = 0; i < numsegs; i++)
         HASH(segs[i]);
     for (int i = 0; i < numsubsectors; i++)
@@ -208,6 +211,7 @@ static void solverTests(room_t *r)
         features += r->solver.features;
         failures += !r->valid;
     }
+    assert(!failures);
     printf("SOLUTIONS failed %d retries %d mean %.3f ms solid %.1f features %.1f\n", failures,
            retries, ms / 50, solid / 50, features / 50);
     r->valid = false;
@@ -232,6 +236,53 @@ static void walkTo(int y)
         tick();
     }
 }
+static void snapshot(int index)
+{
+    if (!M_CheckParm("-capture"))
+        return;
+    players->viewz = players->mo->z + VIEWHEIGHT;
+    players->mo->angle = ANG270;
+    R_RenderPlayerView(players);
+    WFC_Frame();
+    char path[40];
+    snprintf(path, sizeof(path), "wave-%d.raw", index);
+    FILE *file = fopen(path, "wb");
+    assert(file);
+    assert(fwrite(screens[0], 1, SCREENWIDTH * SCREENHEIGHT, file) == SCREENWIDTH * SCREENHEIGHT);
+    fclose(file);
+}
+
+static void controls(void)
+{
+    room_t *r = lab->rooms;
+    assert(WFC_Key('v'));
+    for (int i = 0; i < 11; i++)
+    {
+        WFC_Key('n');
+        WFC_Frame();
+        if (lab->view == 8)
+            snapshot(4);
+    }
+    WFC_Key('v');
+    assert(WFC_Key('k') && r->paused);
+    int pos = r->position;
+    tick();
+    assert(pos == r->position);
+    WFC_Key(']');
+    tick();
+    assert(r->position > pos);
+    WFC_Key('[');
+    tick();
+    assert(r->position == pos);
+    WFC_Key('h');
+    tick();
+    assert(!r->paused);
+    WFC_Key('j');
+    tick();
+    assert(r->position == pos);
+    WFC_Key('j');
+}
+
 static void interaction(void)
 {
     room_t *r = lab->rooms;
@@ -247,8 +298,11 @@ static void interaction(void)
         tick();
     assert(r->valid);
     unsigned target = solution(r);
+    snapshot(0);
     for (int i = 0; i < 100; i++)
         tick();
+    controls();
+    snapshot(1);
     walkTo(-336);
     assert(r->phase == RESTORING);
     for (int i = 0; i < 25; i++)
@@ -258,6 +312,7 @@ static void interaction(void)
     walkTo(-360);
     for (int i = 0; i < 280; i++)
         tick();
+    snapshot(2);
     assert(r->phase == STABLE && physical(r) == before && r->valid && solution(r) == target);
 }
 static unsigned randomState = 12345;
@@ -268,6 +323,7 @@ static unsigned randomTest(void)
 }
 static void cycles(int count, unsigned initial)
 {
+    long warm = 0;
     int start = ticks;
     clock_t cpu = clock(), rendered = elapsed;
     double ms = 0;
@@ -289,8 +345,12 @@ static void cycles(int count, unsigned initial)
         for (int rev = 0; rev < turns; rev++)
         {
             int stop = 30 + randomTest() % 210;
+            int limit = 300;
             while (r->position < stop * lab->down * 4)
+            {
+                assert(--limit > 0);
                 tick();
+            }
             walkTo(sign * 336);
             int wait = randomTest() % 70;
             while (wait--)
@@ -305,7 +365,19 @@ static void cycles(int count, unsigned initial)
                 assert(!render(players, -1));
         }
         assert(r->phase == COMMITTED && physical(r) == target);
+        if (!cycle)
+            snapshot(3);
         assert(topology() == initial);
+        if (cycle == 99 || cycle == 999)
+        {
+            struct rusage rss;
+            assert(!getrusage(RUSAGE_SELF, &rss));
+            if (cycle == 99)
+                warm = rss.ru_maxrss;
+            else
+                assert(rss.ru_maxrss - warm < 2 * 1024 * 1024);
+            printf("MEMORY %d %ld bytes peak RSS\n", cycle + 1, rss.ru_maxrss);
+        }
         for (int i = 2 * lab->count; i < numsectors; i++)
         {
             cell_t *c = &lab->cells[i];
@@ -329,26 +401,31 @@ int main(int argc, char **argv)
 {
     assert(argc >= 3);
     setup(argc, argv);
+    if (M_CheckParm("-baseline"))
+    {
+        assert(!lab && !WFC_Key('v'));
+        fixed_t x = players->mo->x, y = players->mo->y;
+        players->cmd.forwardmove = 25;
+        for (int i = 0; i < 35; i++)
+            P_Ticker();
+        assert(x != players->mo->x || y != players->mo->y);
+        assert(!render(players, -1));
+        puts("BASELINE IWAD movement and eight headings passed");
+        return 0;
+    }
     if (M_CheckParm("-reject"))
     {
         assert(!lab);
         return 0;
     }
     assert(lab);
+    assert(lab->count <= CAP);
     unsigned initial = topology();
     mechanical(&lab->rooms[1]);
     wave(&lab->rooms[1]);
-    if (lab->count <= 128)
-    {
-        solverTests(lab->rooms + 1);
-        interaction();
-        cycles(M_CheckParm("-stress") ? 1000 : 10, initial);
-    }
-    else
-    {
-        solve(lab->rooms + 1);
-        assert(!lab->rooms[1].valid);
-    }
+    solverTests(lab->rooms + 1);
+    interaction();
+    cycles(M_CheckParm("-stress") ? 1000 : 10, initial);
     assert(initial == topology());
     printf("ROOMS %d frames %d planes %d walls %d slots %d\n", lab->count, frames, planes, draws,
            slots);

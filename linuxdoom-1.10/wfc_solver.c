@@ -182,10 +182,10 @@ void WFC_Solve(room_t *r)
     if (v->failure)
     {
         v->contradictions++;
-        if (lab->trace || v->attempts >= lab->retries || lab->count > 128)
+        if (lab->trace || v->attempts >= lab->retries)
             fprintf(stderr, "WFC %c seed %u attempt %d: %s\n", 'A' + r->index, r->targetSeed,
                     v->attempts, v->failure);
-        if (v->attempts >= lab->retries || lab->count > 128)
+        if (v->attempts >= lab->retries)
             r->phase = STABLE;
         else
         {

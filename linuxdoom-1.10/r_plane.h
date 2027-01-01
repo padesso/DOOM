@@ -32,6 +32,8 @@
 
 
 // Visplane related.
+#define MAXOPENINGS (SCREENWIDTH*64)
+extern short openings[];
 extern  short*		lastopening;
 
 

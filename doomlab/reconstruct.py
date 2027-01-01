@@ -26,12 +26,8 @@ def themes(profiles, walls):
         p = profiles[key]
         pal = palette(p, walls, used)
         pal["liquid"] = pal["liquid"] or "FWATER1"
-        pal["light"] = min(
-            208, max(144, round(p["measured"]["light"]["median"] / 16) * 16)
-        )
-        pal["rise"] = min(
-            12, max(8, round(p["inferred"]["step_rises"].get("median", 8)))
-        )
+        pal["light"] = min(208, max(144, round(p["measured"]["light"]["median"] / 16) * 16))
+        pal["rise"] = min(12, max(8, round(p["inferred"]["step_rises"].get("median", 8))))
         pal["mass"] = round(4 + p["orthogonal"] * 10)
         result.append(dict(name=key, **pal))
     return result
@@ -40,34 +36,34 @@ def themes(profiles, walls):
 def plan(profiles, walls, seed, density):
     require(32 <= density <= 256 and 0 <= seed < 2**32, "density 32..256, seed uint32")
     cfg = Config(mode="voronoi", min_wall=1, min_area=1024, relax=2)
-    world = dict(
-        format="doomlab-002",
-        start="A",
-        exit=dict(wall=[]),
-        rooms={},
-        cells=[],
-        config=dict(
-            policy="runtime-mutable",
-            seed=seed,
-            density=density,
-            passage=96,
-            min_area=cfg.min_area,
-            min_wall=cfg.min_wall,
-        ),
-        profiles=themes(profiles, walls),
-        routes=[dict(rooms=["A", "B"], path=[(0, -960), (0, 960)])],
-    )
+    world = {
+        "format": "doomlab-002",
+        "start": "A",
+        "exit": {"wall": []},
+        "rooms": {},
+        "cells": [],
+        "config": {
+            "policy": "runtime-mutable",
+            "seed": seed,
+            "density": density,
+            "passage": 96,
+            "min_area": cfg.min_area,
+            "min_wall": cfg.min_wall,
+        },
+        "profiles": themes(profiles, walls),
+        "routes": [{"rooms": ["A", "B"], "path": [(0, -960), (0, 960)]}],
+    }
     for r, sign in enumerate((-1, 1)):
         name = "AB"[r]
         pal = world["profiles"][r]
         cy = sign * 960
-        world["rooms"][name] = dict(
-            center=(0, cy),
-            half=(640, 640),
-            profile=r,
-            portal_y=sign * 320,
-            apron_y=sign * 192,
-        )
+        world["rooms"][name] = {
+            "center": (0, cy),
+            "half": (640, 640),
+            "profile": r,
+            "portal_y": sign * 320,
+            "apron_y": sign * 192,
+        }
         bounds = sh.box(-640, cy - 640, 640, cy + 640)
         rng = Random(f"{seed}/{name}")
         for _ in range(160):
@@ -78,9 +74,9 @@ def plan(profiles, walls, seed, density):
             raise ValueError("no valid snapped partition, try a different seed")
         for poly in cells:
             x, y = poly.centroid.coords[0]
-            lane = poly.intersects(
-                sh.box(-56, cy - 640, 56, cy + 640)
-            ) or poly.intersects(sh.box(-240, -400, 240, 400))
+            lane = poly.intersects(sh.box(-56, cy - 640, 56, cy + 640)) or poly.intersects(
+                sh.box(-240, -400, 240, 400)
+            )
             role = 0
             if not lane:
                 if abs(x - 310 * sign) < 120 and abs(y - cy) < 300:
@@ -135,20 +131,14 @@ def metadata(world, wad):
         )
     )
     for p in world["profiles"]:
-        out.extend(
-            struct.pack(
-                "<4s4B", p["name"].encode(), p["light"], p["rise"], p["mass"], 0
-            )
-        )
+        out.extend(struct.pack("<4s4B", p["name"].encode(), p["light"], p["rise"], p["mass"], 0))
         for key in ("floor", "ceiling", "alt", "liquid", "wall", "accent"):
             out.extend(struct.pack("<8s", p[key].encode()))
     ids = {}
     for i, cell in enumerate(world["cells"]):
         ids[cell["id"]] = i
         poly = sh.Polygon(cell["vertices"])
-        cell.update(
-            area=poly.area, perimeter=poly.length, centroid=poly.centroid.coords[0]
-        )
+        cell.update(area=poly.area, perimeter=poly.length, centroid=poly.centroid.coords[0])
         out.extend(struct.pack("<HBB", cell["sector"], cell["kind"], int(cell["lane"])))
     for e in world["boundaries"]:
         a, b = e["points"]
@@ -160,9 +150,7 @@ def metadata(world, wad):
             portal=portal,
         )
         out.extend(
-            struct.pack(
-                "<HHhH", e["line"], ids[e["front"]], ids.get(e["back"], -1), int(portal)
-            )
+            struct.pack("<HHhH", e["line"], ids[e["front"]], ids.get(e["back"], -1), int(portal))
         )
     checksum = 2166136261
     for byte in b"".join(wad.lumps[k] for k in ORDER) + out:
@@ -175,9 +163,17 @@ def generate(iwad, profiles, seed, density, measure=False):
     dest = GENERATED / "reconstruction"
     dest.mkdir(parents=True, exist_ok=True)
     path = dest / f"rooms-{density}.wad"
-    require(
-        path.resolve() != iwad.resolve() and not path.is_symlink(), "unsafe PWAD output"
-    )
+    report_path = path.with_suffix(".json")
+    for target in (path, report_path):
+        require(target.resolve() != iwad.resolve() and not target.is_symlink(), "unsafe lab output")
+    if path.exists() or report_path.exists():
+        require(
+            report_path.is_file()
+            and json.loads(report_path.read_text()).get("format") == "doomlab-002",
+            "refusing unrelated output",
+        )
+        if path.exists():
+            require("DLAB002" in Wad(path, b"PWAD").lumps, "not a reconstruction PWAD")
     with TemporaryDirectory(dir=dest) as folder:
         temp = Path(folder) / path.name
         for attempt in range(10):
@@ -193,9 +189,7 @@ def generate(iwad, profiles, seed, density, measure=False):
         wad = Wad(temp, b"PWAD")
         temp.write_bytes(raw_map(wad.read_map("E1M1"), metadata(world, wad)))
         if measure:
-            world["stats"]["probe"] = probe.run(
-                world, iwad, temp, dest / f"views-{density}"
-            )
+            world["stats"]["probe"] = probe.run(world, iwad, temp, dest / f"views-{density}")
         report = temp.with_suffix(".json")
         report.write_text(json.dumps(world, indent=2) + "\n")
         temp.replace(path)
@@ -206,9 +200,7 @@ def generate(iwad, profiles, seed, density, measure=False):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--iwad", type=Path, default=os.getenv("DOOMLAB_IWAD", ROOT / "DOOM.WAD")
-    )
+    parser.add_argument("--iwad", type=Path, default=os.getenv("DOOMLAB_IWAD", ROOT / "DOOM.WAD"))
     parser.add_argument("--density", type=int, default=64)
     parser.add_argument("--seed", type=int, default=1993)
     parser.add_argument("--suite", action="store_true")
@@ -222,7 +214,8 @@ def main():
     for density in (32, 64, 128, 256) if args.suite else [args.density]:
         path = generate(args.iwad, profiles, args.seed, density, args.probe)
     if args.play:
-        play(args.iwad, path, "-reconstruct", "-nomusic", *args.options)
+        options = args.options[1:] if args.options[:1] == ["--"] else args.options
+        play(args.iwad, path, "-reconstruct", "-nomusic", *options)
 
 
 if __name__ == "__main__":

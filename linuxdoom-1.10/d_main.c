@@ -76,6 +76,7 @@ static const char rcsid[] = "$Id: d_main.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 
 
 #include "d_main.h"
+#include "wfc.h"
 
 //
 // D-DoomLoop()
@@ -172,6 +173,9 @@ void D_ProcessEvents (void)
 	ev = &events[eventtail];
 	if (M_Responder (ev))
 	    continue;               // menu ate the event
+        if (gamestate == GS_LEVEL && !menuactive && !automapactive
+            && ev->type == ev_keydown && WFC_Key(ev->data1))
+            continue;
 	G_Responder (ev);
     }
 }
@@ -312,6 +316,8 @@ void D_Display (void)
 
 
     // menus go directly to the screen
+    if (gamestate == GS_LEVEL && !menuactive && !automapactive && gametic)
+        WFC_Frame();
     M_Drawer ();          // menu is drawn even on top of everything
     NetUpdate ();         // send out any new accumulation
 

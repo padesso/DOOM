@@ -1,6 +1,6 @@
 #include "wfc_internal.h"
 
-// Each 32x32 tile is expanded by the player's square footprint. Include
+// Each 16x16 tile is expanded by the player's square footprint. Include
 // every sector that can intersect it, conservatively including near misses.
 // The resulting four-way flood certifies a continuous path, not just a chain
 // of long shared edges (which can still pinch at an acute corner).
@@ -12,8 +12,9 @@ boolean WFC_Grid(room_t *r)
         sector_t *s = c->sector;
         for (int j = 0; j < TILES; j++)
         {
-            int x = (j % GRID) * 32 - 624, y = (r->index ? 1 : -1) * (336 + (j / GRID) * 32);
-            if (x + 32 < c->left || x - 32 > c->right || y + 32 < c->bottom || y - 32 > c->top)
+            int x = (j % GRID) * TILE - 640 + TILE / 2,
+                y = (r->index ? 1 : -1) * (320 + TILE / 2 + (j / GRID) * TILE);
+            if (x + PAD < c->left || x - PAD > c->right || y + PAD < c->bottom || y - PAD > c->top)
                 continue;
             boolean touches = true;
             for (int k = 0; k < s->linecount; k++)
@@ -23,7 +24,7 @@ boolean WFC_Grid(room_t *r)
                 int cross = dx * (y - l->v1->y / FRACUNIT) - dy * (x - l->v1->x / FRACUNIT);
                 if (l->backsector == s)
                     cross = -cross;
-                if (cross > 32 * (abs(dx) + abs(dy)))
+                if (cross > PAD * (abs(dx) + abs(dy)))
                 {
                     touches = false;
                     break;
@@ -35,13 +36,14 @@ boolean WFC_Grid(room_t *r)
             if (t->count >= 16)
                 return false;
             t->ids[t->count++] = i;
-            if (abs(x) == 16 && !c->lane)
+            if (abs(x) == TILE / 2 && !c->lane)
                 return false;
         }
     }
     for (int j = 0; j < TILES; j++)
     {
-        int x = (j % GRID) * 32 - 624, y = (r->index ? 1 : -1) * (336 + (j / GRID) * 32);
+        int x = (j % GRID) * TILE - 640 + TILE / 2,
+            y = (r->index ? 1 : -1) * (320 + TILE / 2 + (j / GRID) * TILE);
         sector_t *s = R_PointInSubsector(x * FRACUNIT, y * FRACUNIT)->sector;
         int id = lab->owner[s - sectors] - 1 - r->index * lab->count;
         if (id < 0 || id >= lab->count)
@@ -70,13 +72,15 @@ static boolean clear(tile_t *tile, room_t *r)
 const char *WFC_Validate(room_t *r)
 {
     solver_t *v = &r->solver;
-    if (lab->count > 128)
-        return "renderer budget (use at most 128 cells per room)";
+
+    boolean changed = false;
     double total = 0, solid = 0, features = 0;
     for (int i = 0; i < lab->count; i++)
     {
         cell_t *c = &r->cells[i];
         architecture_t s = c->target;
+        if (!WFC_Same(s, c->original))
+            changed = true;
         c->reachable = false;
         if (c->lane && (s.floor || s.ceiling != 128 * FRACUNIT))
             return "lane obstructed";
@@ -97,6 +101,8 @@ const char *WFC_Validate(room_t *r)
                 return "unsafe step";
         }
     }
+    if (!changed)
+        return "identical replacement";
     v->solid = 100 * solid / total;
     v->open = 100 - v->solid;
     v->features = 100 * features / total;
@@ -118,10 +124,10 @@ const char *WFC_Validate(room_t *r)
         for (int k = 0; k < 4; k++)
         {
             int j = i + offsets[k];
-            if (j < 0 || j >= TILES || j % GRID == 0 || j % GRID == GRID - 1 ||
+            if (j < 0 || j >= TILES || j % GRID < 1 || j % GRID >= GRID - 1 ||
                 j / GRID == GRID - 1 || seen[j])
                 continue;
-            if (!j || (j < GRID && abs(j * 32 - 624) > 176))
+            if (!j || (j < GRID && abs(j * TILE - 640 + TILE / 2) > 192))
                 continue;
             if (!clear(&r->tiles[j], r))
                 continue;
