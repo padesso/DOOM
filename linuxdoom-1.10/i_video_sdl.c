@@ -1,5 +1,6 @@
 // SDL2 display and input for the original indexed framebuffer.
 #include "doomdef.h"
+#include "doomstat.h"
 #include "d_main.h"
 #include "i_system.h"
 #include "i_video.h"
@@ -17,6 +18,7 @@ static SDL_Texture *texture;
 static Uint32 colors[256];
 static Uint32 pixels[SCREENWIDTH * SCREENHEIGHT];
 static int mouse_enabled;
+static int mouse_buttons;
 
 void I_InitGraphics(void)
 {
@@ -39,6 +41,7 @@ void I_InitGraphics(void)
 
     I_SetPalette(W_CacheLumpName("PLAYPAL", PU_CACHE));
     mouse_enabled = usemouse && !M_CheckParm("-nomouse");
+    mouse_buttons = 0;
     if (mouse_enabled && SDL_SetRelativeMouseMode(SDL_TRUE) < 0)
         SDL_Log("Relative mouse unavailable: %s", SDL_GetError());
 }
@@ -121,7 +124,7 @@ void I_StartTic(void)
             {
                 event_t key = {input.type == SDL_KEYDOWN ? ev_keydown : ev_keyup,
                                DoomKey(input.key.keysym.sym), 0, 0};
-                if (key.data1 && !input.key.repeat)
+                if (key.data1 && (!input.key.repeat || menuactive))
                     D_PostEvent(&key);
                 break;
             }
@@ -132,14 +135,24 @@ void I_StartTic(void)
                 break;
             case SDL_MOUSEBUTTONDOWN:
             case SDL_MOUSEBUTTONUP:
-                mouse_changed = 1;
+                if (mouse_enabled && input.button.button >= SDL_BUTTON_LEFT
+                    && input.button.button <= SDL_BUTTON_RIGHT)
+                {
+                    int mask = SDL_BUTTON(input.button.button);
+                    if (input.type == SDL_MOUSEBUTTONDOWN)
+                        mouse_buttons |= mask;
+                    else
+                        mouse_buttons &= ~mask;
+                    event_t button = {ev_mouse, mouse_buttons, 0, 0};
+                    D_PostEvent(&button);
+                }
                 break;
         }
     }
     // Coalesce motion so a high polling rate cannot fill the event queue.
     if (mouse_enabled && mouse_changed)
     {
-        mouse.data1 = SDL_GetMouseState(NULL, NULL) & 7;
+        mouse.data1 = mouse_buttons;
         D_PostEvent(&mouse);
     }
 }

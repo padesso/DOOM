@@ -13,9 +13,10 @@ make -C linuxdoom-1.10 -j4
 make -C linuxdoom-1.10 check
 ```
 
-The smoke test generates a temporary, synthetic WAD and exercises the renderer,
-keyboard input, sound effects and configuration with SDL's dummy drivers.
-It requires no game data. Use `make -C linuxdoom-1.10 clean` to remove build products.
+The checks verify the missing-IWAD diagnostic, then use a temporary synthetic WAD
+and SDL's dummy drivers to test rendering, keyboard and mouse input, sound effects,
+configuration, save round trips and large saves.
+No game data is required. Use `make -C linuxdoom-1.10 clean` to remove build products.
 
 ## Run with your game data
 

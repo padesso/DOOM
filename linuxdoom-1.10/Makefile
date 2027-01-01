@@ -127,11 +127,11 @@ check: $(TARGET) $(O)/smoke
 	if "$(CURDIR)/$(TARGET)" -nomouse >startup.log 2>&1; then exit 1; fi; \
 	grep -q 'No IWAD found' startup.log || { cat startup.log; exit 1; }; \
 	printf 'mouse_sensitivity 7\nchatmacro0 "Mac test"\n' > test.cfg; \
-	SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$(CURDIR)/$(O)/smoke" -config test.cfg -nomouse; \
+	SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$(CURDIR)/$(O)/smoke" -config test.cfg; \
 	grep -q 'chatmacro0.*"Mac test"' test.cfg
 
 $(O)/smoke: $(OBJS) $(O)/macos_smoke.o
-	$(CC) $(LDFLAGS) $^ -o $@ $(LIBS)
+	$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@ $(LIBS)
 
 vpath macos_smoke.c tests
 $(O)/macos_smoke.o: CPPFLAGS += -I.

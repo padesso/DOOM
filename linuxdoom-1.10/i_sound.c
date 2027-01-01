@@ -264,6 +264,24 @@ getsfx
 
 
 
+static void SetChannelParams(int slot, int volume, int separation, int step)
+{
+#ifdef USE_SDL2
+    // The menu and S_AdjustSoundParams use 0..15, the mixer uses 0..127.
+    volume = SDL_clamp(volume, 0, 15) * 127 / 15;
+    separation = SDL_clamp(separation, 0, 255);
+#endif
+    int left = separation + 1;
+    int right = separation - 256;
+    int leftvol = volume - ((volume * left * left) >> 16);
+    int rightvol = volume - ((volume * right * right) >> 16);
+    if (leftvol < 0 || leftvol > 127 || rightvol < 0 || rightvol > 127)
+        I_Error("Invalid stereo volume");
+    channelleftvol_lookup[slot] = &vol_lookup[leftvol * 256];
+    channelrightvol_lookup[slot] = &vol_lookup[rightvol * 256];
+    channelstep[slot] = step;
+}
+
 //
 // This function adds a sound to the
 //  list of currently active sounds,
@@ -287,8 +305,6 @@ addsfx
     int		oldestnum = 0;
     int		slot;
 
-    int		rightvol;
-    int		leftvol;
 
     // Chainsaw troubles.
     // Play these sound effects only one at a time.
@@ -349,38 +365,9 @@ addsfx
     // Preserved so sounds could be stopped (unused).
     channelhandles[slot] = rc = handlenums++;
 
-    // Set stepping???
-    // Kinda getting the impression this is never used.
-    channelstep[slot] = step;
-    // ???
+    SetChannelParams(slot, volume, seperation, step);
     channelstepremainder[slot] = 0;
-    // Should be gametic, I presume.
     channelstart[slot] = gametic;
-
-    // Separation, that is, orientation/stereo.
-    //  range is: 1 - 256
-    seperation += 1;
-
-    // Per left/right channel.
-    //  x^2 seperation,
-    //  adjust volume properly.
-    leftvol =
-	volume - ((volume*seperation*seperation) >> 16); ///(256*256);
-    seperation = seperation - 257;
-    rightvol =
-	volume - ((volume*seperation*seperation) >> 16);	
-
-    // Sanity check, clamp volume.
-    if (rightvol < 0 || rightvol > 127)
-	I_Error("rightvol out of bounds");
-    
-    if (leftvol < 0 || leftvol > 127)
-	I_Error("leftvol out of bounds");
-    
-    // Get the proper lookup table piece
-    //  for this volume level???
-    channelleftvol_lookup[slot] = &vol_lookup[leftvol*256];
-    channelrightvol_lookup[slot] = &vol_lookup[rightvol*256];
 
     // Preserve sound SFX id,
     //  e.g. for avoiding duplicates of chainsaw.
@@ -466,6 +453,10 @@ int I_GetSfxLumpNum(sfxinfo_t* sfx)
         sfx = sfx->link;
 #endif
     snprintf(namebuf, sizeof(namebuf), "ds%s", sfx->name);
+#ifdef USE_SDL2
+    if (W_CheckNumForName(namebuf) < 0)
+        return W_GetNumForName("dspistol");
+#endif
     return W_GetNumForName(namebuf);
 }
 
@@ -509,6 +500,7 @@ I_StartSound
 #ifdef USE_SDL2
     if (!device)
         return 0;
+    pitch = SDL_clamp(pitch, 0, 255);
 #endif
     id = addsfx( id, vol, steptable[pitch], sep );
 
@@ -684,11 +676,15 @@ void
 I_SubmitSound(void)
 {
 #ifdef USE_SDL2
-  // Pace the mixer by audio consumption, independent of render rate.
-  if (device && SDL_GetQueuedAudioSize(device) <= SAMPLECOUNT * BUFMUL)
+  if (!device)
+      return;
+  // Refill up to two blocks per call, including after slow frames (-dup 2).
+  const Uint32 block = SAMPLECOUNT * BUFMUL;
+  Uint32 queued = SDL_GetQueuedAudioSize(device);
+  for (; queued < 2 * block; queued += block)
   {
       I_UpdateSound();
-      if (SDL_QueueAudio(device, mixbuffer, SAMPLECOUNT * BUFMUL) < 0)
+      if (SDL_QueueAudio(device, mixbuffer, block) < 0)
           I_Error("SDL audio queue: %s", SDL_GetError());
   }
 #else
@@ -705,13 +701,14 @@ I_UpdateSoundParams
   int	sep,
   int	pitch)
 {
-  // I fail too see that this is used.
-  // Would be using the handle to identify
-  //  on which channel the sound might be active,
-  //  and resetting the channel parameters.
-
-  // UNUSED.
-  handle = vol = sep = pitch = 0;
+#ifdef USE_SDL2
+    for (int i = 0; i < NUM_CHANNELS; ++i)
+        if (channels[i] && channelhandles[i] == handle)
+        {
+            SetChannelParams(i, vol, sep, steptable[SDL_clamp(pitch, 0, 255)]);
+            break;
+        }
+#endif
 }
 
 
