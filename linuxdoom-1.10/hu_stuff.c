@@ -24,6 +24,7 @@ static const char
 rcsid[] = "$Id: hu_stuff.c,v 1.4 1997/02/03 16:47:52 b1 Exp $";
 
 #include <ctype.h>
+#include <stdio.h>
 
 #include "doomdef.h"
 
@@ -721,7 +722,7 @@ boolean HU_Responder(event_t *ev)
 	    
 	    // leave chat mode and notify that it was sent
 	    chat_on = false;
-	    strcpy(lastmessage, chat_macros[c]);
+	    snprintf(lastmessage, sizeof(lastmessage), "%s", chat_macros[c]);
 	    plr->message = lastmessage;
 	    eatkey = true;
 	}

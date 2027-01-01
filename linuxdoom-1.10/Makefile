@@ -126,7 +126,7 @@ check: $(TARGET) $(O)/smoke
 	export HOME="$$tmp" DOOMWADDIR="$$tmp"; \
 	if "$(CURDIR)/$(TARGET)" -nomouse >startup.log 2>&1; then exit 1; fi; \
 	grep -q 'No IWAD found' startup.log || { cat startup.log; exit 1; }; \
-	printf 'mouse_sensitivity 7\nchatmacro0 "Mac test"\n' > test.cfg; \
+	printf 'mouse_sensitivity 7\nchatmacro0 "Mac test"  \t\nchatmacro1 "space "  \n' > test.cfg; \
 	SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$(CURDIR)/$(O)/smoke" -config test.cfg; \
 	grep -q 'chatmacro0.*"Mac test"' test.cfg
 

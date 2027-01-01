@@ -47,6 +47,8 @@
 // HEADS UP TEXT
 //
 
+extern boolean chat_on;
+
 void HU_Init(void);
 void HU_Start(void);
 

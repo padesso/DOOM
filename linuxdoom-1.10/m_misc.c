@@ -381,6 +381,8 @@ void M_LoadDefaults (void)
                 if (defaults[i].string_location)
                 {
                     len = strlen(strparm);
+                    while (len && isspace((unsigned char)strparm[len-1]))
+                        --len;
                     if (len >= 2 && strparm[0] == '"' && strparm[len-1] == '"')
                     {
                         strparm[len-1] = 0;

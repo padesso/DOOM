@@ -2,6 +2,7 @@
 #include "doomdef.h"
 #include "doomstat.h"
 #include "d_main.h"
+#include "hu_stuff.h"
 #include "i_system.h"
 #include "i_video.h"
 #include "m_argv.h"
@@ -124,7 +125,8 @@ void I_StartTic(void)
             {
                 event_t key = {input.type == SDL_KEYDOWN ? ev_keydown : ev_keyup,
                                DoomKey(input.key.keysym.sym), 0, 0};
-                if (key.data1 && (!input.key.repeat || menuactive))
+                if (key.data1 && (!input.key.repeat || menuactive
+                                  || (chat_on && key.data1 == KEY_BACKSPACE)))
                     D_PostEvent(&key);
                 break;
             }

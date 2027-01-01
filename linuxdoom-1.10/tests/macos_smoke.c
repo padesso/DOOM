@@ -2,6 +2,7 @@
 #include "doomdef.h"
 #include "doomstat.h"
 #include "d_main.h"
+#include "hu_stuff.h"
 #include "i_sound.h"
 #include "i_system.h"
 #include "i_video.h"
@@ -156,6 +157,7 @@ int main(int argc, char **argv)
     assert(M_CheckParm("-config"));
     M_LoadDefaults();
     assert(mouseSensitivity == 7 && !strcmp(chat_macros[0], "Mac test"));
+    assert(!strcmp(chat_macros[1], "space "));
     M_SaveDefaults();
 
     WriteFixture();
@@ -225,6 +227,14 @@ int main(int argc, char **argv)
         assert(events[2].type == ev_mouse && events[2].data1 == 1);
         assert(events[3].type == ev_mouse && events[3].data1 == 0);
     }
+    menuactive = false;
+    chat_on = true;
+    int before = eventhead;
+    key.key.keysym.sym = SDLK_BACKSPACE;
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    assert(eventhead == before + 1 && events[before].data1 == KEY_BACKSPACE);
+    chat_on = false;
     Z_CheckHeap();
     I_ShutdownSound();
     I_ShutdownGraphics();
