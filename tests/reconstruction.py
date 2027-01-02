@@ -87,6 +87,7 @@ def main():
     output = GENERATED / "reconstruction"
     with TemporaryDirectory() as directory:
         temp = Path(directory)
+        bad = temp / "bad.wad"
 
         def run(path, *options):
             p = subprocess.run(
@@ -100,7 +101,7 @@ def main():
                 text=True,
                 timeout=120,
             )
-            require(p.returncode == 0, p.stderr[-1200:])
+            require(p.returncode == 0, f"probe exited {p.returncode}: {p.stderr[-1200:]}")
             return p
 
         baseline = run("-", "-baseline")
@@ -111,7 +112,7 @@ def main():
         require("TRAVERSAL 2 " in legacy_run.stdout, "missing two-room traversal")
         report = {}
         for count in (64, 32, 128, 256) if full else (64,):
-            path = generate(iwad, profiles, 1993, count, True)
+            path = generate(iwad, profiles, 1993, count, True, rooms=4)
             traversal = run(path, "-reconstruct", "-traverse")
             require("TRAVERSAL 12 " in traversal.stdout, "missing hub traversal")
             print(traversal.stdout.splitlines()[-1])
@@ -120,7 +121,6 @@ def main():
                 args.append("-stress")
             if count == 64:
                 args.append("-capture")
-                bad = temp / "bad.wad"
                 for payload, reason in corrupt(path):
                     bad.write_bytes(payload)
                     error = run(bad, "-reconstruct", "-reject").stderr
@@ -141,10 +141,41 @@ def main():
             # tangent wrap and unsigned fine-angle indexing in the renderer.
             for seed in (42, 2027):
                 for count in (32, 64, 128, 256):
-                    path = generate(iwad, profiles, seed, count, dest=temp)
+                    path = generate(iwad, profiles, seed, count, dest=temp, rooms=4)
                     result = run(path, "-reconstruct", "-euclidean", "-jitter", ".17", "-retain")
                     report[f"{seed}/{count}"] = result.stdout.splitlines()[-1]
-        for i in range(5):
+        for count in (64, 32, 128) if full or mode == "asan" else (64,):
+            path = generate(iwad, profiles, 1993, count, True)
+            if count == 64:
+                circuit = Wad(path, b"PWAD")
+                rows = circuit.read_map("E1M1")
+                raw = circuit.lumps["DLAB002"]
+                cells = 16 + 56 * 6
+                # Reject a path with an unprotected center, or an unprotected room mouth.
+                edges = cells + len(rows["SECTORS"]) * 4
+                portal = next(
+                    a for _, a, _, flag in struct.iter_unpack("<4H", raw[edges:-4]) if flag
+                )
+                for cell, reason in (
+                    (6 * count + 1, "invalid path section"),
+                    (portal, "invalid path connection"),
+                ):
+                    data = bytearray(raw[:-4])
+                    data[cells + cell * 4 + 3] = 0
+                    bad.write_bytes(rebound(rows, data))
+                    require(reason in run(bad, "-reconstruct", "-reject").stderr, reason)
+            flags = ["-capture"] if count == 64 else ["-euclidean", "-jitter", ".17"]
+            result = run(path, "-reconstruct", "-paths", *flags)
+            require("PATHS 14 " in result.stdout, "missing path traversal")
+            report[f"paths/{count}"] = result.stdout.splitlines()[-1]
+            print(report[f"paths/{count}"], flush=True)
+        # The first-person camera stays fixed at each end for these pairs.
+        for i in (5, 7):
+            first, last = [(temp / f"wave-{j}.raw").read_bytes() for j in (i, i + 1)]
+            delta = sum(a != b for a, b in zip(first, last)) / len(first)
+            print(f"Path view {i}: {delta:.1%} of pixels changed")
+            require(delta > 0.2, "path transition barely visible")
+        for i in range(9):
             pixels = (temp / f"wave-{i}.raw").read_bytes()
             require(len(set(pixels)) > 8, "blank frame")
             image = Image.frombytes("P", (320, 200), pixels)

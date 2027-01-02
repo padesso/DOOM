@@ -117,7 +117,21 @@ static void diagram(room_t *r)
                 segment(x, y, sx(r, d->x, d->y), sy(r, d->x, d->y), WHITE);
             }
     }
-    segment(56, 177, 112, 177, GREEN);
+    if (lab->paths)
+    {
+        for (int k = 0; k < LINKS; k++)
+        {
+            int a = WFC_Links[k][0], b = WFC_Links[k][1];
+            if (r->index != a && r->index != b)
+                continue;
+            room_t *other = &lab->rooms[r->index == a ? b : a];
+            int dx = (other->cx - r->cx) / 1664, dy = (other->cy - r->cy) / 1664;
+            int x = 84 + dx * 80, y = 96 - dy * 80;
+            segment(x - 12 * dy, y - 12 * dx, x + 12 * dy, y + 12 * dx, GREEN);
+        }
+    }
+    else
+        segment(56, 177, 112, 177, GREEN);
     label(4, 184, "N VIEW   U ROOM   V EXIT");
 }
 int WFC_Frame(void)
@@ -141,13 +155,22 @@ int WFC_Frame(void)
         diagram(r);
     int x = lab->view ? 170 : 3;
     int id = lab->owner[players[consoleplayer].mo->subsector->sector - sectors] - 1;
-    label(x, 3, "IN %c  PORTAL %c", id < lab->mutableCount ? 'A' + id / lab->count : '-',
-          'A' + r->index);
+    if (lab->paths && id >= lab->mutableCount)
+    {
+        const int *ends = WFC_Links[(id - lab->mutableCount) / PATH_CELLS];
+        label(x, 3, "PATH %c-%c  ROOM %c", 'A' + ends[0], 'A' + ends[1], 'A' + r->index);
+    }
+    else
+        label(x, 3, "IN %c  ROOM %c", id < lab->mutableCount ? 'A' + id / lab->count : '-',
+              'A' + r->index);
     label(x, 15, "%s %d%%", phases[r->phase], (int)(100 * r->progress));
     label(x, 27, "%s %s", lab->themes[r->profile].name, lab->themes[r->nextProfile].name);
     label(x, 39, "S %u", r->seed);
     label(x, 51, "T %u", r->targetSeed);
-    label(x, 63, "%d ACTIVE %s", r->active, r->blocked ? "BLOCK" : r->paused ? "PAUSE" : "");
+    label(x, 63, "%d ACTIVE %s", r->active,
+          (r->blocked || lab->pathBlocked) ? "BLOCK"
+          : r->paused                      ? "PAUSE"
+                                           : "");
     label(x, 75, "WFC %d C %d", v->decisions, v->contradictions);
     label(x, 87, "TRY %d %.2f MS", v->attempts, v->ms);
     label(x, 99, "%d FPS  VP %ld", fps, (long)(lastvisplane - visplanes));

@@ -37,12 +37,22 @@ boolean WFC_Apply(room_t *r)
     fixed_t depth = WFC_Depth(r, mo);
     if (depth >= 0 && depth < 1280 * FRACUNIT)
     {
-        int col = ((fixed_t)WFC_Across(r, mo->x, mo->y) + 640 * FRACUNIT) / (TILE * FRACUNIT);
-        if (col < 0 || col >= GRID)
+        if (lab->paths)
+            depth = mo->y - (r->cy - 640) * FRACUNIT;
+        fixed_t across = r->horizontal ? mo->y : mo->x - r->cx * FRACUNIT;
+        // North and east portals can be crossed exactly on the outer edge.
+        // Use the adjacent interior tile for that boundary sample.
+        int row = depth / (TILE * FRACUNIT);
+        int col = (across + 640 * FRACUNIT) / (TILE * FRACUNIT);
+        if (depth == 1280 * FRACUNIT)
+            row = GRID - 1;
+        if (across == 640 * FRACUNIT)
+            col = GRID - 1;
+        if (row < 0 || row >= GRID || col < 0 || col >= GRID)
             return false;
         for (;;)
         {
-            tile_t *tile = &r->tiles[depth / (TILE * FRACUNIT) * GRID + col];
+            tile_t *tile = &r->tiles[row * GRID + col];
             for (int k = 0; k < tile->count; k++)
             {
                 architecture_t a = r->cells[tile->ids[k]].next;
@@ -83,34 +93,39 @@ boolean WFC_Apply(room_t *r)
         if (near || s == mo->subsector->sector)
             return false;
     }
+    return WFC_ApplyCells(r->cells, lab->count);
+}
+
+boolean WFC_ApplyCells(cell_t *cells, int count)
+{
     // T_MovePlane checks one plane at a time. Stage the complete tick before
     // P_ChangeSector so clipping always sees both planes of every neighbor.
-    for (int i = 0; i < lab->count; i++)
+    for (int i = 0; i < count; i++)
     {
-        cell_t *c = &r->cells[i];
+        cell_t *c = &cells[i];
         if (moves(c))
         {
             c->sector->floorheight = c->next.floor;
             c->sector->ceilingheight = c->next.ceiling;
         }
     }
-    for (int i = 0; i < lab->count; i++)
+    for (int i = 0; i < count; i++)
     {
-        cell_t *c = &r->cells[i];
+        cell_t *c = &cells[i];
         if (moves(c) && P_ChangeSector(c->sector, false))
         {
-            for (int j = 0; j < lab->count; j++)
-                if (moves(&r->cells[j]))
-                    writeState(&r->cells[j], r->cells[j].current);
-            for (int j = 0; j < lab->count; j++)
-                if (moves(&r->cells[j]))
-                    P_ChangeSector(r->cells[j].sector, false);
+            for (int j = 0; j < count; j++)
+                if (moves(&cells[j]))
+                    writeState(&cells[j], cells[j].current);
+            for (int j = 0; j < count; j++)
+                if (moves(&cells[j]))
+                    P_ChangeSector(cells[j].sector, false);
             return false;
         }
     }
-    for (int i = 0; i < lab->count; i++)
+    for (int i = 0; i < count; i++)
     {
-        cell_t *c = &r->cells[i];
+        cell_t *c = &cells[i];
         if (!WFC_Same(c->current, c->next))
             writeState(c, c->next);
         c->current = c->next;
@@ -127,6 +142,9 @@ static double smooth(double t)
 static double local(cell_t *c, double p, int id)
 {
     double d = c->distance[lab->euclidean];
+    // On the circuit, take the doorways apart first, in sight of the player.
+    if (lab->paths)
+        d = 1 - d;
     d += lab->jitter * ((id * 97 % 101) / 50. - 1) * d * (1 - d);
     if (p <= 0 || p >= 1)
         return p;

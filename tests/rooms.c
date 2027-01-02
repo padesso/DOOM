@@ -245,12 +245,12 @@ static void walkTo(room_t *r, int depth)
     walkAxis(r->horizontal ? along : 0, r->horizontal ? 0 : along);
 }
 
-static void snapshot(int index)
+static void captureView(int index, angle_t angle)
 {
     if (!M_CheckParm("-capture"))
         return;
     players->viewz = players->mo->z + VIEWHEIGHT;
-    players->mo->angle = ANG270;
+    players->mo->angle = angle;
     R_RenderPlayerView(players);
     WFC_Frame();
     char path[40];
@@ -260,6 +260,8 @@ static void snapshot(int index)
     assert(fwrite(screens[0], 1, SCREENWIDTH * SCREENHEIGHT, file) == SCREENWIDTH * SCREENHEIGHT);
     fclose(file);
 }
+
+static void snapshot(int index) { captureView(index, ANG270); }
 
 extern void D_ProcessEvents(void);
 
@@ -457,6 +459,106 @@ static void traverse(void)
     }
     printf("TRAVERSAL %d directed routes passed\n", lab->roomCount * (lab->roomCount - 1));
 }
+static void checkPath(int k, boolean openBay)
+{
+    assert(!lab->pathBlocked);
+    cell_t *cells = lab->cells + lab->mutableCount + k * PATH_CELLS;
+    for (int i = 0; i < PATH_CELLS; i++)
+    {
+        cell_t *c = cells + i;
+        sector_t *s = c->sector;
+        assert(c->current.floor == s->floorheight && c->current.ceiling == s->ceilingheight);
+        assert(c->lane ? s->floorheight == 0 : s->floorheight > 24 * FRACUNIT);
+        if (openBay)
+        {
+            assert(s->ceilingheight >= 176 * FRACUNIT);
+            assert(c->lane || s->floorheight == (i / 3 % 2 ? 64 : 32) * FRACUNIT);
+        }
+        else
+        {
+            assert(s->ceilingheight == 128 * FRACUNIT);
+            assert(c->lane || s->floorheight == s->ceilingheight);
+        }
+    }
+}
+
+static void circuit(void)
+{
+    // A single continuous walk visits every link in both directions.
+    const char *route = "ABCDEBEFAFEDCBA";
+    for (int step = 0; route[step + 1]; step++)
+    {
+        int from = route[step] - 'A', to = route[step + 1] - 'A';
+        room_t *a = lab->rooms + from, *b = lab->rooms + to;
+        int dx = (b->cx - a->cx) / 1664, dy = (b->cy - a->cy) / 1664;
+        int link = 0;
+        while (link < LINKS && !(WFC_Links[link][0] == from && WFC_Links[link][1] == to) &&
+               !(WFC_Links[link][1] == from && WFC_Links[link][0] == to))
+            link++;
+        assert(link < LINKS && a->occupied && a->phase == STABLE);
+        unsigned before = physical(a);
+        walkAxis(a->cx + dx * 644, a->cy + dy * 644);
+        assert(a->occupied);
+        checkPath(link, false);
+        walkAxis(a->cx + dx * 664, a->cy + dy * 664);
+        if (!step)
+            captureView(5, ANG90);
+        assert(!a->occupied && lab->selected == from);
+        for (int i = 0; i < 480 && a->progress < .4; i++)
+        {
+            tick();
+            if (i % 14 == 0)
+                assert(!render(players, -1));
+        }
+        assert(a->phase == RECONSTRUCTING && a->progress >= .4 && !a->blocked);
+        checkPath(link, true);
+        if (!step)
+            captureView(6, ANG90);
+        unsigned target = solution(a);
+        // A raised side bay must not admit a player who could be trapped.
+        mobj_t *mo = players->mo;
+        assert(!P_TryMove(mo, mo->x + dy * 96 * FRACUNIT, mo->y + dx * 96 * FRACUNIT));
+        // Reenter the same doorway and require an exact physical restoration.
+        walkAxis(a->cx + dx * 608, a->cy + dy * 608);
+        assert(a->occupied && a->phase == RESTORING);
+        for (int i = 0; i < 400 && a->position; i++)
+            tick();
+        assert(a->valid && a->phase == STABLE && physical(a) == before);
+        checkPath(link, false);
+        walkAxis(b->cx - dx * 616, b->cy - dy * 616);
+        assert(b->occupied && a->phase == RECONSTRUCTING && solution(a) == target);
+        for (int i = 0; i < 420 && a->phase != STABLE; i++)
+        {
+            tick();
+            if (!step && i == 70)
+                captureView(7, ANG270);
+        }
+        assert(a->phase == STABLE && physical(a) == target && !a->valid);
+        checkPath(link, false);
+        if (!step)
+            captureView(8, ANG270);
+        walkAxis(b->cx, b->cy);
+    }
+
+    // A fast double-back sends opposing waves through A-B.
+    room_t *a = lab->rooms, *b = a + 1;
+    walkAxis(b->cx, b->cy - 616);
+    assert(b->occupied && a->phase == RECONSTRUCTING);
+    walkAxis(a->cx, a->cy + 616);
+    assert(a->phase == RESTORING && b->phase == RECONSTRUCTING);
+    assert(lab->selected == 1);
+    // Neither direction may close a bay while the other still holds it open.
+    for (int i = 0; i < 90; i++)
+        tick();
+    checkPath(0, true);
+    for (int i = 0; i < 400; i++)
+        tick();
+    assert(a->phase == STABLE && a->valid && b->phase == STABLE && !b->valid);
+    for (int j = 0; j < LINKS; j++)
+        checkPath(j, false);
+    printf("PATHS 14 directed crossings, reversals and overlapping clocks passed\n");
+}
+
 static unsigned randomState = 12345;
 static unsigned randomTest(void)
 {
@@ -569,6 +671,13 @@ int main(int argc, char **argv)
     G_LoadGame("invalid.dsg");
     assert(gameaction != ga_loadgame);
     unsigned initial = topology();
+    if (M_CheckParm("-paths"))
+    {
+        assert(lab->paths && lab->roomCount == 6);
+        circuit();
+        assert(topology() == initial);
+        return 0;
+    }
     if (M_CheckParm("-traverse"))
     {
         assert(lab->roomCount == (M_CheckParm("-legacy") ? 2 : 4));

@@ -8,8 +8,8 @@ static void tileCenter(const room_t *r, int j, int *x, int *y)
 {
     int across = (j % GRID) * TILE - 640 + TILE / 2;
     int along = r->sign * (r->portal + TILE / 2 + (j / GRID) * TILE);
-    *x = r->horizontal ? along : across;
-    *y = r->horizontal ? across : along;
+    *x = r->cx + (r->horizontal ? along : across);
+    *y = r->cy + (r->horizontal ? across : along);
 }
 
 boolean WFC_Grid(room_t *r)
@@ -44,7 +44,8 @@ boolean WFC_Grid(room_t *r)
             if (t->count >= 16)
                 return false;
             t->ids[t->count++] = i;
-            if (fabs(WFC_Across(r, x, y)) == TILE / 2 && !c->lane)
+            if (!c->lane && (fabs(WFC_Across(r, x, y)) == TILE / 2 ||
+                             (lab->paths && abs(y - r->cy) == TILE / 2)))
                 return false;
         }
     }
@@ -118,7 +119,7 @@ const char *WFC_Validate(room_t *r)
         return "area limits";
     boolean seen[TILES] = {0};
     int queue[TILES], head = 0, tail = 0;
-    int start = GRID / 2;
+    int start = lab->paths ? (GRID / 2) * GRID + GRID / 2 : GRID / 2;
     if (!clear(&r->tiles[start], r))
         return "portal blocked";
     seen[start] = true;
@@ -135,7 +136,7 @@ const char *WFC_Validate(room_t *r)
             if (j < 0 || j >= TILES || j % GRID < 1 || j % GRID >= GRID - 1 ||
                 j / GRID == GRID - 1 || seen[j])
                 continue;
-            if (!j || (j < GRID && abs(j * TILE - 640 + TILE / 2) > 192))
+            if (j < GRID && (lab->paths || abs(j * TILE - 640 + TILE / 2) > 192))
                 continue;
             if (!clear(&r->tiles[j], r))
                 continue;
@@ -144,6 +145,9 @@ const char *WFC_Validate(room_t *r)
         }
     }
     v->connected = 100. * tail / TILES;
+    if (lab->paths && (!seen[GRID + GRID / 2] || !seen[GRID * (GRID / 2) + 1] ||
+                       !seen[GRID * (GRID / 2 + 1) - 2]))
+        return "isolated path approach";
     if (!seen[TILES - 2 * GRID + GRID / 2] || v->connected < lab->connectedMin)
         return "insufficient connected floor";
     for (int i = 0; i < lab->count; i++)

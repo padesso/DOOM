@@ -77,9 +77,9 @@ registered or Ultimate DOOM IWAD. On macOS with SDL2, CMake, Git and Python 3.14
 set `DOOMLAB_IWAD` to its absolute path (defaults to `./DOOM.WAD`) and run
 `./launch-lab.sh hybrid 1993`. Generated maps, captures and reports stay local.
 
-[Experiment 002](experiments/002_reversible_reconstruction/README.md) changes
-four Voronoi rooms around a fixed junction. Run `./launch-reconstruction.sh`,
-walk out of A and turn around. Every room starts rebuilding when you leave.
-Return during the wave to reverse it. Press V to track the latest departure.
-Use `./launch-reconstruction.sh --rooms 2` for the original A–B layout.
+[Experiment 002](experiments/002_reversible_reconstruction/README.md) connects
+six Voronoi rooms with seven passages. Run `./launch-reconstruction.sh`,
+walk straight out of A and pause in the passage. Its walls retract and its
+ceiling rises as A rebuilds. Return early to reverse the wave. Press V to
+track the latest departure. Use `--rooms 4` for the hub or `--rooms 2` for A–B.
 Use `./check-reconstruction.sh full` for the native four-density stress test.

@@ -105,7 +105,10 @@ static boolean geometry(cell_t *c, const room_t *r)
     return !c->lane || (!s->floorheight && s->ceilingheight == 128 * FRACUNIT);
 }
 
-enum { MAX_EDGES = 4096 };
+enum
+{
+    MAX_EDGES = 4096
+};
 
 static int metadataBytes(int cells, int edges)
 {
@@ -114,13 +117,16 @@ static int metadataBytes(int cells, int edges)
 
 static const char *parse(int map, const byte *data, int len)
 {
-    if (len < 20 || (memcmp(data, "V002", 4) && memcmp(data, "V003", 4)))
+    if (len < 20 || (memcmp(data, "V002", 4) && memcmp(data, "V003", 4) && memcmp(data, "V004", 4)))
         return "unknown reconstruction layout";
-    int rooms = data[3] == '3' ? 4 : 2;
+    lab->paths = data[3] == '4';
+    int rooms = lab->paths ? 6 : data[3] == '3' ? 4 : 2;
     int n = word(data + 8);
     int mutable = rooms * n;
-    if (n < 32 || n > CAP || numsectors != mutable + rooms + 1 || word(data + 10) != numsectors ||
-        word(data + 12) != numlines || word(data + 14) != PROFILES || numlines > MAX_EDGES ||
+    int total = mutable + (lab->paths ? LINKS * PATH_CELLS : rooms + 1);
+    if (n < 32 || n > (lab->paths ? 128 : CAP) || total > MAX_CELLS || numsectors != total ||
+        word(data + 10) != numsectors || word(data + 12) != numlines ||
+        word(data + 14) != PROFILES || numlines > MAX_EDGES ||
         len != metadataBytes(numsectors, numlines))
         return "invalid counts or length";
     uint32_t h = 2166136261u;
@@ -156,6 +162,8 @@ static const char *parse(int map, const byte *data, int len)
         r->seed = number(data + 4);
         r->selection = -1;
     }
+    if (lab->paths)
+        WFC_PathLayout();
     for (int i = 0; i < numsectors; i++, p += 4)
     {
         int id = word(p);
@@ -178,6 +186,11 @@ static const char *parse(int map, const byte *data, int len)
                   (p[2] == RECESSED && f == -8 * FRACUNIT && h == 128 * FRACUNIT) ||
                   (p[2] == TALL && f == 0 && h == 192 * FRACUNIT)))
                 return "initial role or plane mismatch";
+        }
+        else if (lab->paths)
+        {
+            if (!WFC_PathCell(i - mutable, c))
+                return "invalid path section";
         }
         else
         {
@@ -223,14 +236,24 @@ static const char *parse(int map, const byte *data, int len)
             return "reversed portal side";
         if (word(p + 6) != portal)
             return "wrong portal flag";
-        if (portal)
+        if (lab->paths && (a >= mutable || portal))
+        {
+            if (!WFC_PathEdge(a, b, l))
+                return "invalid path connection";
+            if (portal)
+            {
+                lab->cells[a].portal = true;
+                spans[a / n] += (abs(l->dx) + abs(l->dy)) / FRACUNIT;
+            }
+        }
+        else if (portal)
         {
             room_t *r = &lab->rooms[a / n];
             if (b != mutable + r->index || !lab->cells[a].lane ||
-                WFC_Outward(r, l->v1->x, l->v1->y) != r->portal * FRACUNIT ||
-                WFC_Outward(r, l->v2->x, l->v2->y) != r->portal * FRACUNIT)
+                WFC_Outward(r, l->v1->x / FRACUNIT, l->v1->y / FRACUNIT) != r->portal ||
+                WFC_Outward(r, l->v2->x / FRACUNIT, l->v2->y / FRACUNIT) != r->portal)
                 return "invalid portal";
-            spans[r->index] += abs((int)WFC_Across(r, l->dx, l->dy)) / FRACUNIT;
+            spans[r->index] += abs(r->horizontal ? l->dy : l->dx) / FRACUNIT;
             lab->cells[a].portal = true;
         }
         else if (b != 65535 && a >= mutable)
@@ -238,9 +261,9 @@ static const char *parse(int map, const byte *data, int len)
             if (a >= mutable + rooms || b != mutable + rooms)
                 return "invalid hub edge";
             room_t *r = &lab->rooms[a - mutable];
-            if (WFC_Outward(r, l->dx, l->dy) != 0)
+            if ((r->horizontal ? l->dx : l->dy) != 0)
                 return "misaligned hub edge";
-            junction[r->index] += abs((int)WFC_Across(r, l->dx, l->dy)) / FRACUNIT;
+            junction[r->index] += abs(r->horizontal ? l->dy : l->dx) / FRACUNIT;
         }
         else if (b != 65535)
         {
@@ -253,8 +276,14 @@ static const char *parse(int map, const byte *data, int len)
             y->neighbor[y->degree++] = a % n;
         }
     }
+    if (lab->paths)
+    {
+        for (int k = 0; k < LINKS; k++)
+            for (int end = 0; end < 2; end++)
+                junction[WFC_Links[k][end]] += 448;
+    }
     for (int i = 0; i < rooms; i++)
-        if (spans[i] != 448 || junction[i] != 448)
+        if (spans[i] != junction[i] || (!lab->paths && spans[i] != 448))
             return "incomplete room connection";
     return NULL;
 }
@@ -308,9 +337,10 @@ static boolean distances(room_t *r)
     {
         cell_t *c = &r->cells[i];
         c->distance[0] = c->portal ? 0 : INFINITY;
-        c->distance[1] = c->portal ? 0
-                                   : hypot(fmax(0, fabs(WFC_Across(r, c->x, c->y)) - 224),
-                                           WFC_Outward(r, c->x, c->y) - r->portal);
+        c->distance[1] = c->portal    ? 0
+                         : lab->paths ? WFC_PathDistance(r, c)
+                                      : hypot(fmax(0, fabs(WFC_Across(r, c->x, c->y)) - 224),
+                                              WFC_Outward(r, c->x, c->y) - r->portal);
     }
     for (int i = 0; i < lab->count; i++)
     {
