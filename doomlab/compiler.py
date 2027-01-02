@@ -107,7 +107,7 @@ def compile_map(world):
                 -1 if single else side(j, i, False),
             )
         )
-    require(sum(line[3] == 11 for line in lines) == 1, "missing exit panel")
+    require(sum(line[3] == 11 for line in lines) == int(bool(world["exit"]["wall"])), "exit panel count")
     x, y = world["rooms"][world["start"]]["center"]
     return raw_map(
         dict(

@@ -263,7 +263,10 @@ void R_RenderSegLoop (void)
 	{
 	    // calculate texture offset
 	    angle = (rw_centerangle + xtoviewangle[rw_x])>>ANGLETOFINESHIFT;
-	    texturecolumn = rw_offset-FixedMul(finetangent[angle],rw_distance);
+	    // Grazing views of short oblique segs can cross the half-turn.
+            // Tangent repeats every pi, and the LUT stores one period.
+            angle &= FINEANGLES/2 - 1;
+            texturecolumn = rw_offset-FixedMul(finetangent[angle],rw_distance);
 	    texturecolumn >>= FRACBITS;
 	    // calculate lighting
 	    index = rw_scale>>LIGHTSCALESHIFT;
@@ -606,6 +609,8 @@ R_StoreWallRange
 	// allocate space for masked texture tables
 	if (sidedef->midtexture)
 	{
+            if (rw_stopx - rw_x > MAXOPENINGS - (lastopening - openings))
+                I_Error ("R_StoreWallRange: masked openings overflow");
 	    // masked midtexture
 	    maskedtexture = true;
 	    ds_p->maskedtexturecol = maskedtexturecol = lastopening - rw_x;
@@ -718,6 +723,8 @@ R_StoreWallRange
     if ( ((ds_p->silhouette & SIL_TOP) || maskedtexture)
 	 && !ds_p->sprtopclip)
     {
+        if (rw_stopx - start > MAXOPENINGS - (lastopening - openings))
+            I_Error ("R_StoreWallRange: clip openings overflow");
 	memcpy (lastopening, ceilingclip+start, 2*(rw_stopx-start));
 	ds_p->sprtopclip = lastopening - start;
 	lastopening += rw_stopx - start;
@@ -726,6 +733,8 @@ R_StoreWallRange
     if ( ((ds_p->silhouette & SIL_BOTTOM) || maskedtexture)
 	 && !ds_p->sprbottomclip)
     {
+        if (rw_stopx - start > MAXOPENINGS - (lastopening - openings))
+            I_Error ("R_StoreWallRange: clip openings overflow");
 	memcpy (lastopening, floorclip+start, 2*(rw_stopx-start));
 	ds_p->sprbottomclip = lastopening - start;
 	lastopening += rw_stopx - start;	

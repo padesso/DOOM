@@ -71,12 +71,15 @@ class Wad:
         return walls, set(self.names[self.names.index("F_START") + 1 : self.names.index("F_END")])
 
 
-def raw_map(rows):
+def raw_map(rows, reconstruction=None):
     data = bytearray(12)
     directory = bytearray()
     for key in ["E1M1", *ORDER]:
         lump = pack(key, rows[key]) if key in rows and key in FORMATS else rows.get(key, b"")
         directory.extend(DIRECTORY.pack(len(data), len(lump), key.encode()))
         data.extend(lump)
-    struct.pack_into("<4sii", data, 0, b"PWAD", 11, len(data))
+    if reconstruction is not None:
+        directory.extend(DIRECTORY.pack(len(data), len(reconstruction), b"DLAB002"))
+        data.extend(reconstruction)
+    struct.pack_into("<4sii", data, 0, b"PWAD", len(directory) // DIRECTORY.size, len(data))
     return data + directory

@@ -50,7 +50,7 @@ line_t*		linedef;
 sector_t*	frontsector;
 sector_t*	backsector;
 
-drawseg_t	drawsegs[MAXDRAWSEGS];
+drawseg_t	drawsegs[WFC_DRAWSEGS];
 drawseg_t*	ds_p;
 
 
@@ -121,6 +121,8 @@ R_ClipSolidWallSegment
 	    // Post is entirely visible (above start),
 	    //  so insert a new clippost.
 	    R_StoreWallRange (first, last);
+            if (newend == solidsegs + MAXSEGS)
+                I_Error ("R_ClipSolidWallSegment: no more clip ranges");
 	    next = newend;
 	    newend++;
 	    
@@ -175,7 +177,7 @@ R_ClipSolidWallSegment
     }
     
 
-    while (next++ != newend)
+    while (++next != newend)
     {
 	// Remove a post.
 	*++start = *next;

@@ -49,14 +49,15 @@ planefunction_t		ceilingfunc;
 //
 
 // Here comes the obnoxious "visplane".
-#define MAXVISPLANES	128
-visplane_t		visplanes[MAXVISPLANES];
+#include "wfc.h"
+#define MAXVISPLANES (WFC_Active() ? WFC_PLANES : 128)
+visplane_t		visplanes[WFC_PLANES];
 visplane_t*		lastvisplane;
 visplane_t*		floorplane;
 visplane_t*		ceilingplane;
 
 // ?
-#define MAXOPENINGS	SCREENWIDTH*64
+
 short			openings[MAXOPENINGS];
 short*			lastopening;
 
@@ -309,6 +310,10 @@ R_CheckPlane
 	return pl;		
     }
 	
+    // A split allocates a second plane independently of R_FindPlane.
+    if (lastvisplane - visplanes >= MAXVISPLANES)
+        I_Error ("R_CheckPlane: no more visplanes");
+
     // make a new visplane
     lastvisplane->height = pl->height;
     lastvisplane->picnum = pl->picnum;

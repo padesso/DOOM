@@ -56,3 +56,8 @@ original, connected E1M1 replacement from aggregate measurements of your own
 registered or Ultimate DOOM IWAD. On macOS with SDL2, CMake, Git and Python 3.14,
 set `DOOMLAB_IWAD` to its absolute path (defaults to `./DOOM.WAD`) and run
 `./launch-lab.sh hybrid 1993`. Generated maps, captures and reports stay local.
+
+[Experiment 002](experiments/002_reversible_reconstruction/README.md) changes
+two Voronoi rooms in place on a fixed BSP. Run `./launch-reconstruction.sh`,
+walk straight into the corridor and turn around. Reenter to reverse the wave.
+Use `./check-reconstruction.sh full` for the native four-density stress test.

@@ -76,6 +76,7 @@ static const char rcsid[] = "$Id: d_main.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 
 
 #include "d_main.h"
+#include "wfc.h"
 
 //
 // D-DoomLoop()
@@ -209,7 +210,13 @@ void D_Display (void)
     if (nodrawers)
 	return;                    // for comparative timing / profiling
 		
-    redrawsbar = false;
+    // A lab diagram can cover the border and status bar. Restore both
+    // even on the first frame after the user hides diagnostics.
+    static boolean labdrawn = false;
+    redrawsbar = labdrawn;
+    if (labdrawn)
+        borderdrawcount = 3;
+    labdrawn = false;
     
     // change the view size if needed
     if (setsizeneeded)
@@ -312,6 +319,8 @@ void D_Display (void)
 
 
     // menus go directly to the screen
+    if (gamestate == GS_LEVEL && !menuactive && !automapactive && gametic)
+        labdrawn = WFC_Frame();
     M_Drawer ();          // menu is drawn even on top of everything
     NetUpdate ();         // send out any new accumulation
 
