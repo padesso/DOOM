@@ -55,7 +55,7 @@ static boolean theme(theme_t *t, const byte *p)
     return t->lid != skyflatnum;
 }
 
-static boolean geometry(cell_t *c, int room)
+static boolean geometry(cell_t *c, const room_t *r)
 {
     sector_t *s = c->sector;
     if (s->ceilingpic == skyflatnum || s->special || s->tag || s->specialdata || s->linecount < 3)
@@ -80,7 +80,8 @@ static boolean geometry(cell_t *c, int room)
         c->x += (x + u) * cross;
         c->y += (y + v) * cross;
         c->perimeter += hypot(x - u, y - v);
-        if (room < 2 && (fabs(x) > 640 || (room ? y : -y) < 320 || fabs(y) > 1600))
+        if (r && (fabs(WFC_Across(r, x, y)) > 640 || WFC_Outward(r, x, y) < r->portal ||
+                  WFC_Outward(r, x, y) > r->portal + 1280))
             return false;
         side_t *wall = &sides[l->sidenum[side]];
         if (!k)
@@ -106,11 +107,13 @@ static boolean geometry(cell_t *c, int room)
 
 static const char *parse(int map, const byte *data, int len)
 {
-    if (len < 20 || memcmp(data, "V002", 4))
-        return "expected V002 header";
+    if (len < 20 || (memcmp(data, "V002", 4) && memcmp(data, "V003", 4)))
+        return "unknown reconstruction layout";
+    int rooms = data[3] == '3' ? 4 : 2;
     int n = word(data + 8);
-    if (n < 32 || n > CAP || numsectors != 2 * n + 3 || word(data + 10) != numsectors ||
-        word(data + 12) != numlines || word(data + 14) != PROFILES || numlines > 2048 ||
+    int mutable = rooms * n;
+    if (n < 32 || n > CAP || numsectors != mutable + rooms + 1 || word(data + 10) != numsectors ||
+        word(data + 12) != numlines || word(data + 14) != PROFILES || numlines > 4096 ||
         len != 20 + 56 * PROFILES + 4 * numsectors + 8 * numlines)
         return "invalid counts or length";
     uint32_t h = 2166136261u;
@@ -130,14 +133,19 @@ static const char *parse(int map, const byte *data, int len)
         return "map or metadata checksum mismatch";
     const byte *p = data + 16;
     lab->count = n;
+    lab->roomCount = rooms;
+    lab->mutableCount = mutable;
     for (int i = 0; i < PROFILES; i++, p += 56)
         if (!theme(&lab->themes[i], p))
             return "invalid theme or missing IWAD material";
-    for (int j = 0; j < 2; j++)
+    for (int j = 0; j < rooms; j++)
     {
         room_t *r = &lab->rooms[j];
         r->cells = lab->cells + j * n;
         r->profile = r->index = j;
+        r->horizontal = j >= 2;
+        r->sign = (j == 0 || j == 3) ? -1 : 1;
+        r->portal = rooms == 4 ? 704 : 320;
         r->seed = number(data + 4);
         r->selection = -1;
     }
@@ -151,9 +159,9 @@ static const char *parse(int map, const byte *data, int len)
         c->sector = &sectors[id];
         c->lane = p[3];
         c->current.role = p[2];
-        if (!geometry(c, i / n))
+        if (!geometry(c, i < mutable ? &lab->rooms[i / n] : NULL))
             return "unexpected sector bounds, special or sidedef";
-        if (i < 2 * n)
+        if (i < mutable)
         {
             fixed_t f = c->current.floor, h = c->current.ceiling;
             if ((c->lane && p[2] != OPEN) ||
@@ -164,10 +172,34 @@ static const char *parse(int map, const byte *data, int len)
                   (p[2] == TALL && f == 0 && h == 192 * FRACUNIT)))
                 return "initial role or plane mismatch";
         }
-        if (i >= 2 * n && (!c->lane || c->y != (i == 2 * n ? -256 : i == 2 * n + 1 ? 256 : 0)))
-            return "invalid observation zone";
+        else
+        {
+            int arm = i - mutable;
+            int half = rooms == 4 ? 224 : 192;
+            int left = -224, right = 224, bottom = -half, top = half;
+            if (arm < rooms)
+            {
+                room_t *r = &lab->rooms[arm];
+                int lo = r->sign > 0 ? half : -r->portal;
+                int hi = r->sign > 0 ? r->portal : -half;
+                if (r->horizontal)
+                {
+                    left = lo;
+                    right = hi;
+                }
+                else
+                {
+                    bottom = lo;
+                    top = hi;
+                }
+            }
+            if (!c->lane || c->current.role != OPEN || c->left != left || c->right != right ||
+                c->bottom != bottom || c->top != top || c->area != (right - left) * (top - bottom))
+                return "invalid observation zone";
+        }
     }
-    boolean seen[2048] = {0};
+    boolean seen[4096] = {0};
+    int spans[MAX_ROOMS] = {0}, junction[MAX_ROOMS] = {0};
     for (int i = 0; i < numlines; i++, p += 8)
     {
         int id = word(p), a = word(p + 2), b = word(p + 4);
@@ -179,18 +211,31 @@ static const char *parse(int map, const byte *data, int len)
             l->frontsector != lab->cells[a].sector ||
             l->backsector != (b == 65535 ? NULL : lab->cells[b].sector))
             return "edge does not match map";
-        boolean portal = b != 65535 && a < 2 * n && b == 2 * n + a / n;
-        if (b != 65535 && a >= 2 * n && b < 2 * n)
+        boolean portal = b != 65535 && a < mutable && b >= mutable;
+        if (b != 65535 && a >= mutable && b < mutable)
             return "reversed portal side";
         if (word(p + 6) != portal)
             return "wrong portal flag";
         if (portal)
         {
-            if (!lab->cells[a].lane || l->dy || abs(l->v1->y) != 320 * FRACUNIT)
+            room_t *r = &lab->rooms[a / n];
+            if (b != mutable + r->index || !lab->cells[a].lane ||
+                WFC_Outward(r, l->v1->x, l->v1->y) != r->portal * FRACUNIT ||
+                WFC_Outward(r, l->v2->x, l->v2->y) != r->portal * FRACUNIT)
                 return "invalid portal";
+            spans[r->index] += abs((int)WFC_Across(r, l->dx, l->dy)) / FRACUNIT;
             lab->cells[a].portal = true;
         }
-        else if (b != 65535 && a < 2 * n)
+        else if (b != 65535 && a >= mutable)
+        {
+            if (a >= mutable + rooms || b != mutable + rooms)
+                return "invalid hub edge";
+            room_t *r = &lab->rooms[a - mutable];
+            if (WFC_Outward(r, l->dx, l->dy) != 0)
+                return "misaligned hub edge";
+            junction[r->index] += abs((int)WFC_Across(r, l->dx, l->dy)) / FRACUNIT;
+        }
+        else if (b != 65535)
         {
             if (b / n != a / n || a == b)
                 return "cross-room edge";
@@ -201,6 +246,9 @@ static const char *parse(int map, const byte *data, int len)
             y->neighbor[y->degree++] = a % n;
         }
     }
+    for (int i = 0; i < rooms; i++)
+        if (spans[i] != 448 || junction[i] != 448)
+            return "incomplete room connection";
     return NULL;
 }
 
@@ -223,10 +271,13 @@ void WFC_Load(int map)
         return;
     const char *error = parse(map, W_CacheLumpNum(index, PU_STATIC), W_LumpLength(index));
     Z_ChangeTag(lumpcache[index], PU_CACHE);
-    if (!error && (!distances(lab->rooms) || !distances(lab->rooms + 1)))
-        error = "missing portal or disconnected graph";
-    if (!error && (!WFC_Grid(lab->rooms) || !WFC_Grid(lab->rooms + 1)))
-        error = "navigation tile capacity or lane mismatch";
+    for (int j = 0; !error && j < lab->roomCount; j++)
+    {
+        if (!distances(&lab->rooms[j]))
+            error = "missing portal or disconnected graph";
+        else if (!WFC_Grid(&lab->rooms[j]))
+            error = "navigation tile capacity or lane mismatch";
+    }
     if (error)
     {
         fprintf(stderr, "DLAB002 disabled: %s\n", error);
@@ -249,7 +300,9 @@ static boolean distances(room_t *r)
     {
         cell_t *c = &r->cells[i];
         c->distance[0] = c->portal ? 0 : INFINITY;
-        c->distance[1] = c->portal ? 0 : hypot(fmax(0, fabs(c->x) - 224), fabs(c->y) - 320);
+        c->distance[1] = c->portal ? 0
+                                   : hypot(fmax(0, fabs(WFC_Across(r, c->x, c->y)) - 224),
+                                           WFC_Outward(r, c->x, c->y) - r->portal);
     }
     for (int i = 0; i < lab->count; i++)
     {

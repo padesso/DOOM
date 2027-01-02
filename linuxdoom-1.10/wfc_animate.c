@@ -34,15 +34,15 @@ boolean WFC_Apply(room_t *r)
     // Do not let a closing wall seal the player in a bay. Require a
     // conservative clear route across to the fixed central aisle. All
     // intermediate floors are in [-8,16], including the retracting walls.
-    int depth = (r->index ? mo->y : -mo->y) / FRACUNIT - 320;
-    if (depth >= 0 && depth < 1280)
+    fixed_t depth = WFC_Depth(r, mo);
+    if (depth >= 0 && depth < 1280 * FRACUNIT)
     {
-        int col = (mo->x / FRACUNIT + 640) / TILE;
+        int col = ((fixed_t)WFC_Across(r, mo->x, mo->y) + 640 * FRACUNIT) / (TILE * FRACUNIT);
         if (col < 0 || col >= GRID)
             return false;
         for (;;)
         {
-            tile_t *tile = &r->tiles[depth / TILE * GRID + col];
+            tile_t *tile = &r->tiles[depth / (TILE * FRACUNIT) * GRID + col];
             for (int k = 0; k < tile->count; k++)
             {
                 architecture_t a = r->cells[tile->ids[k]].next;

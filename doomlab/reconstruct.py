@@ -6,11 +6,13 @@ import math
 import os
 import struct
 import subprocess
+from itertools import combinations
 from pathlib import Path
 from random import Random
 from tempfile import TemporaryDirectory
 
 import shapely as sh
+from shapely.affinity import affine_transform
 
 from . import analysis, compiler, probe, validation
 from .__main__ import GENERATED, play
@@ -37,7 +39,13 @@ def themes(profiles, walls):
     return result
 
 
-def plan(profiles, walls, seed, density):
+def plan(profiles, walls, seed, density, rooms=4):
+    require(rooms in (2, 4), "expected two or four rooms")
+    # Local X follows the portal, local Y points from the hub into a chamber.
+    # The four arms start beyond the half-width of the perpendicular rooms.
+    portal = 704 if rooms == 4 else 320
+    hub = 224 if rooms == 4 else 192
+    center = portal + 640
     require(32 <= density <= 256 and 0 <= seed < 2**32, "density 32..256, seed uint32")
     cfg = Config(mode="voronoi", min_wall=1, min_area=1024, relax=2)
     world = {
@@ -55,19 +63,23 @@ def plan(profiles, walls, seed, density):
             "min_wall": cfg.min_wall,
         },
         "profiles": themes(profiles, walls),
-        "routes": [{"rooms": ["A", "B"], "path": [(0, -960), (0, 960)]}],
+        "routes": [],
     }
-    for r, sign in enumerate((-1, 1)):
-        name = "AB"[r]
+    approaches = []
+    for r, name in enumerate("ABCD"[:rooms]):
+        sign = (-1, 1, 1, -1)[r]
+        transform = (1, 0, 0, 1, 0, 0) if r < 2 else (0, 1, 1, 0, 0, 0)
         pal = world["profiles"][r]
-        cy = sign * 960
+        cy = sign * center
         world["rooms"][name] = {
-            "center": (0, cy),
+            "center": (0, cy) if r < 2 else (cy, 0),
             "half": (640, 640),
             "profile": r,
-            "portal_y": sign * 320,
-            "apron_y": sign * 192,
+            "portal_axis": "y" if r < 2 else "x",
+            "portal": sign * portal,
         }
+        approach = sh.box(-224, sign * hub, 224, sign * portal)
+        approaches.append((name, affine_transform(approach, transform)))
         bounds = sh.box(-640, cy - 640, 640, cy + 640)
         rng = Random(f"{seed}/{name}")
         for _ in range(160):
@@ -79,7 +91,7 @@ def plan(profiles, walls, seed, density):
         for poly in cells:
             x, y = poly.centroid.coords[0]
             lane = poly.intersects(sh.box(-56, cy - 640, 56, cy + 640)) or poly.intersects(
-                sh.box(-240, -400, 240, 400)
+                sh.box(-240, -portal - 80, 240, portal + 80)
             )
             role = 0
             if not lane:
@@ -100,18 +112,22 @@ def plan(profiles, walls, seed, density):
             add(
                 world,
                 name,
-                poly,
+                affine_transform(poly, transform),
                 "mutable",
                 [f, c, flat, pal["ceiling"], pal["light"], 0, 0],
                 pal["wall"],
             )
             world["cells"][-1].update(kind=role, lane=lane)
-    for name, lo, hi in (("A", -320, -192), ("B", 192, 320), ("C", -192, 192)):
+    for a, b in combinations(world["rooms"], 2):
+        path = [world["rooms"][a]["center"], (0, 0), world["rooms"][b]["center"]]
+        world["routes"].append({"rooms": [a, b], "path": path})
+    approaches.append(("hub", sh.box(-224, -hub, 224, hub)))
+    for name, shape in approaches:
         pal = world["profiles"][0]
         add(
             world,
             "observation",
-            sh.box(-224, lo, 224, hi),
+            shape,
             "protected",
             [0, 128, pal["floor"], pal["ceiling"], 192, 0, 0],
             pal["trim"],
@@ -126,7 +142,7 @@ def metadata(world, wad):
     out = bytearray(
         struct.pack(
             "<4sIHHHH",
-            b"V002",
+            b"V002" if len(world["rooms"]) == 2 else b"V003",
             world["config"]["seed"],
             world["config"]["density"],
             len(world["cells"]),
@@ -144,9 +160,10 @@ def metadata(world, wad):
         poly = sh.Polygon(cell["vertices"])
         cell.update(area=poly.area, perimeter=poly.length, centroid=poly.centroid.coords[0])
         out.extend(struct.pack("<HBB", cell["sector"], cell["kind"], int(cell["lane"])))
+    mutable = len(world["rooms"]) * world["config"]["density"]
     for e in world["boundaries"]:
         a, b = e["points"]
-        portal = b[1] == a[1] and abs(a[1]) == 320 and e["back"] is not None
+        portal = ids[e["front"]] < mutable <= ids.get(e["back"], -1)
         e.update(
             length=math.dist(a, b),
             angle=math.atan2(b[1] - a[1], b[0] - a[0]),
@@ -162,10 +179,13 @@ def metadata(world, wad):
     return out + struct.pack("<I", checksum)
 
 
-def generate(iwad, profiles, seed, density, measure=False, dest=GENERATED / "reconstruction"):
+def generate(
+    iwad, profiles, seed, density, measure=False, dest=GENERATED / "reconstruction", *, rooms=4
+):
     resources = Wad(iwad).resources()
     dest.mkdir(parents=True, exist_ok=True)
-    path = dest / f"rooms-{density}.wad"
+    stem = "hub" if rooms == 4 else "rooms"
+    path = dest / f"{stem}-{density}.wad"
     report_path = path.with_suffix(".json")
     for target in (path, report_path):
         require(target.resolve() != iwad.resolve() and not target.is_symlink(), "unsafe lab output")
@@ -179,20 +199,21 @@ def generate(iwad, profiles, seed, density, measure=False, dest=GENERATED / "rec
             require("DLAB002" in Wad(path, b"PWAD").lumps, "not a reconstruction PWAD")
     with TemporaryDirectory(dir=dest) as folder:
         temp = Path(folder) / path.name
-        for attempt in range(10):
-            world = plan(profiles, resources[0], seed, density)
+        attempts = 48 if rooms == 4 else 10
+        for attempt in range(attempts):
+            world = plan(profiles, resources[0], seed, density, rooms)
             try:
                 compiler.build(world, temp)
                 world["stats"] = validation.validate(temp, world, resources, True)
                 break
             except ValueError:
-                if attempt == 9:
+                if attempt + 1 == attempts:
                     raise
                 seed = (seed + 1) % 2**32
         wad = Wad(temp, b"PWAD")
         temp.write_bytes(raw_map(wad.read_map("E1M1"), metadata(world, wad)))
         if measure:
-            world["stats"]["probe"] = probe.run(world, iwad, temp, dest / f"views-{density}")
+            world["stats"]["probe"] = probe.run(world, iwad, temp, dest / f"{stem}-views-{density}")
         report = temp.with_suffix(".json")
         report.write_text(json.dumps(world, indent=2) + "\n")
         temp.replace(path)
@@ -204,6 +225,7 @@ def generate(iwad, profiles, seed, density, measure=False, dest=GENERATED / "rec
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--iwad", type=Path, default=os.getenv("DOOMLAB_IWAD", ROOT / "DOOM.WAD"))
+    parser.add_argument("--rooms", type=int, choices=(2, 4), default=4)
     parser.add_argument("--density", type=int, default=64)
     parser.add_argument("--seed", type=int, default=1993)
     parser.add_argument("--suite", action="store_true")
@@ -215,7 +237,7 @@ def main():
         subprocess.run([ROOT / "tests/build-probe.sh"], check=True)
     profiles = analysis.analyze(Wad(args.iwad), GENERATED / "profiles")
     for density in (32, 64, 128, 256) if args.suite else [args.density]:
-        path = generate(args.iwad, profiles, args.seed, density, args.probe)
+        path = generate(args.iwad, profiles, args.seed, density, args.probe, rooms=args.rooms)
     if args.play:
         options = args.options[1:] if args.options[:1] == ["--"] else args.options
         play(args.iwad, path, "-reconstruct", "-nomusic", *options)

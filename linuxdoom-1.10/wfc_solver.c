@@ -59,6 +59,11 @@ static boolean attempt(room_t *r)
         for (int k = 0; k < ROLES; k++)
         {
             architecture_t s = WFC_State(t, k);
+            // Dense partitions can strand an open sliver behind closed cells.
+            // After four failed layouts keep height and material changes, but
+            // remove blocking roles. The same clearance tests still apply.
+            if (lab->roomCount == 4 && v->attempts > 4 && s.floor == s.ceiling)
+                continue;
             if (c->lane && k != OPEN)
                 continue;
             if (s.floor != s.ceiling &&

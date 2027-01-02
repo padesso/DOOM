@@ -22,7 +22,8 @@ def corrupt(path):
     yield b"BAD!" + raw[4:]
     yield raw[:-1] + bytes([raw[-1] ^ 1])
     # Exercise semantic validation beyond the map binding.
-    for offset in (8, 16, 24, 352, 356, 352 + 4 * (2 * 64 + 3), 352 + 4 * (2 * 64 + 3) + 2):
+    edges = 352 + 4 * len(wad.read_map("E1M1")["SECTORS"])
+    for offset in (8, 16, 24, 352, 356, edges, edges + 2, edges + 6):
         data = bytearray(raw[:-4])
         data[offset : offset + 2] = b"\xfe\xff"
         h = 2166136261
@@ -60,9 +61,15 @@ def main():
         baseline = run("-", "-baseline")
         require("BASELINE" in baseline.stdout, "IWAD check missing")
         print(baseline.stdout.splitlines()[-1])
+        legacy = generate(iwad, profiles, 1993, 64, True, dest=temp, rooms=2)
+        legacy_run = run(legacy, "-reconstruct", "-traverse", "-legacy")
+        require("TRAVERSAL 2 " in legacy_run.stdout, "missing two-room traversal")
         report = {}
         for count in (64, 32, 128, 256) if full else (64,):
             path = generate(iwad, profiles, 1993, count, True)
+            traversal = run(path, "-reconstruct", "-traverse")
+            require("TRAVERSAL 12 " in traversal.stdout, "missing hub traversal")
+            print(traversal.stdout.splitlines()[-1])
             args = ["-reconstruct"]
             if full or mode == "asan":
                 args.append("-stress")

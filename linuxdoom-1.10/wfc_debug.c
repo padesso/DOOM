@@ -41,7 +41,7 @@ static void number(int x, int y, int id)
 {
     static const unsigned digits[] = {0x7b6f, 0x2492, 0x73e7, 0x73cf, 0x5bc9,
                                       0x79cf, 0x79ef, 0x7249, 0x7bef, 0x7bcf};
-    x += id >= 100 ? 4 : id >= 10 ? 2 : 0;
+    x += id >= 1000 ? 6 : id >= 100 ? 4 : id >= 10 ? 2 : 0;
     do
     {
         for (int i = 0; i < 15; i++)
@@ -75,8 +75,8 @@ static int color(cell_t *c, room_t *r)
         return BLUE;
     }
 }
-static int sx(int x) { return 84 + x / 8; }
-static int sy(int y) { return 176 - (abs(y) - 320) / 8; }
+static int sx(room_t *r, int x, int y) { return 84 + (int)WFC_Across(r, x, y) / 8; }
+static int sy(room_t *r, int x, int y) { return 176 - ((int)WFC_Outward(r, x, y) - r->portal) / 8; }
 static void diagram(room_t *r)
 {
     static const char *names[] = {"",         "ORIGINAL",  "CELL IDS", "NEIGHBORS",
@@ -98,21 +98,23 @@ static void diagram(room_t *r)
         for (int k = 0; k < s->linecount; k++)
         {
             line_t *l = s->lines[k];
-            segment(sx(l->v1->x / FRACUNIT), sy(l->v1->y / FRACUNIT), sx(l->v2->x / FRACUNIT),
-                    sy(l->v2->y / FRACUNIT), 0);
+            segment(sx(r, l->v1->x / FRACUNIT, l->v1->y / FRACUNIT),
+                    sy(r, l->v1->x / FRACUNIT, l->v1->y / FRACUNIT),
+                    sx(r, l->v2->x / FRACUNIT, l->v2->y / FRACUNIT),
+                    sy(r, l->v2->x / FRACUNIT, l->v2->y / FRACUNIT), 0);
         }
     }
     for (int i = 0; i < lab->count; i++)
     {
         cell_t *c = &r->cells[i];
-        int x = sx(c->x), y = sy(c->y);
+        int x = sx(r, c->x, c->y), y = sy(r, c->x, c->y);
         if (lab->view == 2)
             number(x, y, i + r->index * lab->count);
         if (lab->view == 3)
             for (int k = 0; k < c->degree; k++)
             {
                 cell_t *d = &r->cells[c->neighbor[k]];
-                segment(x, y, sx(d->x), sy(d->y), WHITE);
+                segment(x, y, sx(r, d->x, d->y), sy(r, d->x, d->y), WHITE);
             }
     }
     segment(56, 177, 112, 177, GREEN);
@@ -139,7 +141,7 @@ int WFC_Frame(void)
         diagram(r);
     int x = lab->view ? 170 : 3;
     int id = lab->owner[players[consoleplayer].mo->subsector->sector - sectors] - 1;
-    label(x, 3, "IN %c  PORTAL %c", id < 2 * lab->count ? 'A' + id / lab->count : '-',
+    label(x, 3, "IN %c  PORTAL %c", id < lab->mutableCount ? 'A' + id / lab->count : '-',
           'A' + r->index);
     label(x, 15, "%s %d%%", phases[r->phase], (int)(100 * r->progress));
     label(x, 27, "%s %s", lab->themes[r->profile].name, lab->themes[r->nextProfile].name);

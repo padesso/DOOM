@@ -56,7 +56,7 @@ static void mechanical(room_t *r)
                 c->next.floor = c->next.ceiling;
             if (step == 3)
             {
-                c->next.floor = (int)((c->y - 320) / 240) * 8 * FRACUNIT;
+                c->next.floor = (int)((c->y - r->portal) / 240) * 8 * FRACUNIT;
                 if (c->x > 0)
                     c->next.ceiling = 192 * FRACUNIT;
                 if (c->x < -320)
@@ -226,17 +226,25 @@ static void tick(void)
     ticks++;
     assert(players->health == 100 && players->mo->z == 0);
 }
-static void walkTo(int y)
+static void walkAxis(int x, int y)
 {
     mobj_t *mo = players->mo;
-    while (mo->y != y * FRACUNIT)
+    assert(mo->x == x * FRACUNIT || mo->y == y * FRACUNIT);
+    while (mo->x != x * FRACUNIT || mo->y != y * FRACUNIT)
     {
-        int delta = y * FRACUNIT - mo->y;
-        int dy = fmax(-8 * FRACUNIT, fmin(8 * FRACUNIT, delta));
-        assert(P_TryMove(mo, 0, mo->y + dy));
+        int dx = fmax(-8 * FRACUNIT, fmin(8 * FRACUNIT, x * FRACUNIT - mo->x));
+        int dy = fmax(-8 * FRACUNIT, fmin(8 * FRACUNIT, y * FRACUNIT - mo->y));
+        assert(P_TryMove(mo, mo->x + dx, mo->y + dy));
         tick();
     }
 }
+
+static void walkTo(room_t *r, int depth)
+{
+    int along = r->sign * (r->portal + depth);
+    walkAxis(r->horizontal ? along : 0, r->horizontal ? 0 : along);
+}
+
 static void snapshot(int index)
 {
     if (!M_CheckParm("-capture"))
@@ -291,6 +299,11 @@ static void controls(void)
 {
     room_t *r = lab->rooms;
     int speed = lab->speed;
+    for (int j = 1; j <= lab->roomCount; j++)
+    {
+        press('u');
+        assert(lab->selected == j % lab->roomCount);
+    }
     press(',');
     assert(lab->speed == speed);
     press('z');
@@ -341,13 +354,13 @@ static void interaction(void)
 {
     room_t *r = lab->rooms;
     unsigned before = physical(r);
-    walkTo(-316);
+    walkTo(r, -4);
     assert(r->occupied && r->phase == STABLE);
-    walkTo(-312);
+    walkTo(r, -8);
     assert(!r->occupied && r->phase == SOLVING);
-    walkTo(-328);
+    walkTo(r, 8);
     assert(r->occupied && r->phase == STABLE && !r->valid);
-    walkTo(-280);
+    walkTo(r, -40);
     for (int i = 0; i < 200 && !r->valid; i++)
         tick();
     assert(r->valid);
@@ -357,17 +370,92 @@ static void interaction(void)
         tick();
     controls();
     snapshot(1);
-    walkTo(-336);
+    walkTo(r, 16);
     assert(r->phase == RESTORING);
     for (int i = 0; i < 25; i++)
         tick();
-    walkTo(-280);
+    walkTo(r, -40);
     assert(r->phase == RECONSTRUCTING && solution(r) == target);
-    walkTo(-360);
+    walkTo(r, 40);
     for (int i = 0; i < 280; i++)
         tick();
     snapshot(2);
     assert(r->phase == STABLE && physical(r) == before && r->valid && solution(r) == target);
+}
+// Exercise every ordered pair without a teleport or a manual wave command.
+// The return trip starts a second clock while the first is still advancing.
+static void traverse(void)
+{
+    for (int i = 0; i < lab->roomCount; i++)
+    {
+        room_t *r = lab->rooms + i;
+        assert(r->phase == STABLE && r->occupied);
+        unsigned original = physical(r);
+        // Leave and reenter through each portal before a commit, including
+        // the two X-axis approaches. The next trip must reuse this target.
+        walkTo(r, -64);
+        for (int k = 0; k < 300 && !r->position; k++)
+            tick();
+        assert(r->phase == RECONSTRUCTING && r->position > 0);
+        unsigned pending = solution(r);
+        for (int k = 0; k < 40; k++)
+            tick();
+        walkTo(r, 16);
+        assert(r->phase == RESTORING && r->occupied);
+        for (int k = 0; k < 100; k++)
+            tick();
+        assert(r->phase == STABLE && r->valid && physical(r) == original);
+        for (int j = 0; j < lab->roomCount; j++)
+        {
+            if (i == j)
+                continue;
+            room_t *other = lab->rooms + j;
+            walkTo(r, -4);
+            assert(r->occupied && r->phase == STABLE);
+            walkTo(r, -8);
+            assert(!r->occupied && lab->selected == i);
+            if (lab->roomCount == 4 && i == 0 && j == 1)
+                assert(r->nextProfile >= lab->roomCount);
+            walkAxis(0, 0);
+            walkTo(other, 16);
+            assert(other->occupied && r->phase == RECONSTRUCTING && r->position > 0);
+            assert(physical(r) != original && !r->blocked);
+            unsigned target = solution(r);
+            if (pending)
+            {
+                assert(target == pending);
+                pending = 0;
+            }
+            assert(!render(players, -1));
+            walkTo(other, -8);
+            assert(lab->selected == j && !other->occupied);
+            walkAxis(0, 0);
+            // At high density a retry can still be solving at the junction.
+            for (int k = 0; k < 300 && !other->position; k++)
+                tick();
+            assert(other->phase == RECONSTRUCTING && other->position > 0);
+            boolean metric = lab->euclidean;
+            press('b');
+            assert(metric == lab->euclidean);
+            assert(!render(players, -1));
+            walkTo(r, 16);
+            assert(r->occupied && lab->selected == j);
+            for (int k = 0; k < 400; k++)
+                tick();
+            assert(other->phase == STABLE && !other->valid);
+            assert(physical(other) == solution(other));
+            assert(r->phase == STABLE && physical(r) == (r->valid ? original : target));
+            original = physical(r);
+        }
+        if (i + 1 < lab->roomCount)
+        {
+            walkAxis(0, 0);
+            walkTo(r + 1, 16);
+            for (int k = 0; k < 400; k++)
+                tick();
+        }
+    }
+    printf("TRAVERSAL %d directed routes passed\n", lab->roomCount * (lab->roomCount - 1));
 }
 static unsigned randomState = 12345;
 static unsigned randomTest(void)
@@ -384,11 +472,13 @@ static void cycles(int count, unsigned initial)
     int retries = 0;
     for (int cycle = 0; cycle < count; cycle++)
     {
-        int j = cycle % 2, sign = j ? 1 : -1;
+        int j = cycle % lab->roomCount;
         room_t *r = lab->rooms + j;
-        walkTo(sign * 480);
+        if (cycle)
+            walkAxis(0, 0);
+        walkTo(r, 160);
         assert(r->occupied);
-        walkTo(sign * 256);
+        walkTo(r, -64);
         for (int i = 0; i < 600 && !r->valid; i++)
             tick();
         assert(r->valid);
@@ -405,11 +495,11 @@ static void cycles(int count, unsigned initial)
                 assert(--limit > 0);
                 tick();
             }
-            walkTo(sign * 336);
+            walkTo(r, 16);
             int wait = randomTest() % 70;
             while (wait--)
                 tick();
-            walkTo(sign * 256);
+            walkTo(r, -64);
             assert(r->valid && solution(r) == target);
         }
         for (int i = 0; i < 300 && r->phase != COMMITTED; i++)
@@ -432,7 +522,7 @@ static void cycles(int count, unsigned initial)
                 assert(rss.ru_maxrss - warm < 2 * 1024 * 1024);
             printf("MEMORY %d %ld bytes peak RSS\n", cycle + 1, rss.ru_maxrss);
         }
-        for (int i = 2 * lab->count; i < numsectors; i++)
+        for (int i = lab->mutableCount; i < numsectors; i++)
         {
             cell_t *c = &lab->cells[i];
             sector_t *s = c->sector;
@@ -479,6 +569,13 @@ int main(int argc, char **argv)
     G_LoadGame("invalid.dsg");
     assert(gameaction != ga_loadgame);
     unsigned initial = topology();
+    if (M_CheckParm("-traverse"))
+    {
+        assert(lab->roomCount == (M_CheckParm("-legacy") ? 2 : 4));
+        traverse();
+        assert(initial == topology());
+        return 0;
+    }
     mechanical(&lab->rooms[1]);
     wave(&lab->rooms[1]);
     solverTests(lab->rooms + 1);

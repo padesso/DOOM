@@ -15,8 +15,29 @@ The launcher builds the port, derives six palettes from the IWAD and compiles
 a local E1M1 replacement. Allow extra time on first use for the pinned node
 builder and Python environment. The pointer is free and music is off.
 No custom sounds, pickups, enemies, doors or damaging specials are added.
-The standard HUD and weapon remain. Use a fresh level. Save and load are
+The standard HUD and weapon remain. Use a fresh level. Menu saves and loads are
 disabled under `-reconstruct` because vanilla saves omit both endpoints.
+Keep recorded demos out of this mode. A recorded save command can still
+write its original slot.
+
+### Finding your way
+
+You start in A facing north. From the junction, B is straight ahead, C is
+on your right and D is on your left. Tab opens the automap.
+
+```text
+             B
+             |
+        D ---+--- C
+             |
+             A
+```
+
+Each room has one entrance and its own clock. Leaving a room starts its
+rebuild, even on the trip back. The junction and approaches stay fixed.
+If you cross B and immediately head back to A, B starts rebuilding while
+A can still be changing. Reentering A before its wave finishes restores A.
+Once a wave completes, the replacement stays until you leave again.
 
 ### Manual acceptance
 
@@ -30,8 +51,9 @@ disabled under `-reconstruct` because vanilla saves omit both endpoints.
    verify the same seed resumes. Repeat, then stay inside until the original
    room returns. If BLOCK appears, move toward the center aisle.
 4. Exit again and wait for completion. Reenter, inspect the replacement and
-   exit for a new seed. Walk through the corridor to B and repeat. U selects
-   B for inspection. The automatic transitions work independently of U.
+   exit for a new seed. Walk to B, then back toward A. Confirm the diagnostics
+   follow B on departure. Turn at the junction to test C and D. U cycles
+   through all rooms until the next departure selects its source again.
 5. Use N to inspect the wave and connectivity. V hides diagnostics. Quit
    with the normal menu. Check that launching without the experimental flag
    leaves the normal keys, level and save behavior intact.
@@ -69,19 +91,23 @@ The solver restarts deterministically and has zero backtracking steps.
 ### Configuration
 
 ```sh
+./launch-reconstruction.sh -- -diagnostics -band .8 -buildtime 12
+./launch-reconstruction.sh --rooms 2
 ./launch-reconstruction.sh --density 128 --seed 42 -- -band .25 -buildtime 12 -restoretime 6 -diagnostics
 .venv/bin/python -m doomlab.reconstruct --suite --probe
 ```
 
-Density is an exact count per chamber from 32 to 256. Default 64, seed
-1993. Failed classic compilations or validation can advance the geometry seed
-by up to nine. The actual seed is printed and recorded. Engine arguments
-follow the double dash.
+The default four-room map uses `hub-<density>.wad`. The original two-room
+map uses `rooms-<density>.wad`. Density ranges from 32 to 256 cells per
+chamber. The defaults are 64 cells and seed 1993.
+Failed classic compilations or validation can advance the geometry seed
+by up to 47 for the hub or nine for two rooms. The launcher prints and
+records the actual seed. Engine arguments follow the double dash.
 
 | Option | Default and meaning |
 |---|---|
 | `-wfcseed` | 0, unsigned offset in the room seed sequence |
-| `-theme` / `-retain` | Auto cycle by default. Pin 0–5 or retain the current theme |
+| `-theme` / `-retain` | Auto prefers themes absent from the hub and pending targets. Pin 0–5 or retain the current theme |
 | `-discard` | Forget the pending target on full restoration. Default keeps it |
 | `-buildtime` / `-restoretime` | 8 seconds each, rounded to ticks, range 0.5–120 |
 | `-band` / `-jitter` | 0.20 width, 0 deterministic distance perturbation. Ranges 0.02–2 and 0–0.5 |
@@ -90,7 +116,7 @@ follow the double dash.
 | `-solidmax` / `-openmin` | 32% maximum closed and 60% minimum walkable area |
 | `-connected` / `-features` | 45% minimum certified floor and 85% maximum non-OPEN role area |
 | `-variation` / `-contrast` | 128 units maximum open plane deviation and 16 light units per accent |
-| `-wfclog` | Print per-decision seed, attempt, entropy, cell and role, plus rejection reasons |
+| `-wfclog` | Log room crossings, per-decision seed, attempt, entropy, cell and role, plus rejection reasons |
 
 ## Implementation
 
@@ -102,7 +128,7 @@ coverage, BSP checks and final sidedef-to-sector reconciliation. It omits the
 exit panel. Shared lines have flag 4, empty middles and full upper and lower
 walls. Exteriors have flag 1. Each sector owns a uniform wall assignment.
 Sky ceilings are excluded because adjacent sky sectors suppress the upper
-wall of a closed cell. The generator checks coverage and a buffered route between both centers.
+wall of a closed cell. The generator checks coverage and a buffered route between every pair of centers.
 
 **DLAB002.** The versioned lump follows the ten classic map lumps. All integers
 are little endian. It contains no art. The JSON beside the PWAD expands the
@@ -110,15 +136,22 @@ graph for inspection and is unnecessary at runtime.
 
 | Record | Layout and interpretation |
 |---|---|
-| Header | V002, uint32 seed, four uint16 counts for density N, sectors, edges, themes |
+| Header | V003 for four rooms or V002 for two, uint32 seed, four uint16 counts for density N, sectors, edges, themes |
 | Six themes | Four ASCII map characters, bytes for light, rise, mass weight, reserved, then six 8-byte names for floor, lid, alternate, liquid, wall and accent |
-| 2N+3 cells | uint16 final sector, byte role, byte lane flag. Stable ordinal IDs. First N are A, next N B, then A and B aprons and central corridor |
+| Cells | uint16 final sector, byte role, byte lane flag. N cells per room in alphabetical order, one approach per room, then the junction |
 | Edges | Four uint16 fields for final linedef, front and back cell IDs and portal bit. 65535 back means exterior. Record order gives stable edge IDs |
 | Trailer | FNV-1a 32 over the ten map payloads in order and all preceding extension bytes |
 
-Version 002 fixes the two 1,280-square footprints at Y ±960, initial themes
-0 and 1, 448-wide openings at Y ±320 and apron ends at ±192. The last three
-sectors are permanent. Lane cells keep open geometry but change appearance.
+Version 003 fixes four 1,280-square rooms on the south, north, east and
+west axes at a distance of 1,344 from the origin. Each 448-wide opening
+is 704 units from the origin. Four approaches lead to a 448-square junction.
+The last five sectors are permanent. The engine projects the player and
+clearance grid onto each room's axis so the same crossing, wave and safety
+rules apply in every direction.
+
+Version 002 retains the two centers at Y ±960, 448-wide openings at Y ±320
+and approach ends at ±192. Its last three sectors are permanent.
+Lane cells keep open geometry but change appearance.
 The loaded map supplies initial states, wall IDs, directed endpoints and
 therefore edge metrics, centroids, area, perimeter and variable adjacency.
 The parser checks exact spans, map identity, resource references, ownership,
@@ -135,7 +168,10 @@ propagating bitset domains across each shared line. Repeated roles gain weight.
 Profile orthogonality influences mass and measured rises influence platforms.
 The compatibility table separates pillars from walls and requires transitions
 around high floors and cathedral ceilings. Roles and weights live in
-`wfc_rules.c` and `wfc_solver.c`. Failure retains the previous room.
+`wfc_rules.c` and `wfc_solver.c`. If the first four attempts fail in the
+hub, subsequent attempts exclude closed walls and pillars to avoid trapping
+small open cells. All attempts still require the same clearance and area
+checks. Exhausting the attempt budget retains the previous room.
 
 **Clearance.** Area checks use actual polygon areas. A four-way flood starts at
 the portal on a 16-unit lattice with every tile expanded by the player's 16-unit
@@ -176,8 +212,11 @@ Keep them local. Captures contain rendered IWAD art.
 The SDL dummy-driver probe links the native game objects, exercises deterministic
 plane and wall fixtures, checks each of 281 wave samples in reverse, perturbs
 domains, exhausts validation retries, injects malformed records, uses P_TryMove
-and P_Ticker for crossings, and renders eight headings at sampled times. The
-stress run alternates rooms with one to four randomized reversals per cycle.
+and P_Ticker for crossings, and renders eight headings at sampled times.
+The traversal test walks all 12 directed trips, including
+the return from B to A, and both trips in the original layout. It checks
+early returns, selection, concurrent changes and committed geometry. The
+stress run rotates through all four rooms with one to four randomized reversals per cycle.
 Checksums cover vertices, line and side references, nodes, segs, subsectors
 and BLOCKMAP, excluding automap flags and renderer bookkeeping. The independent
 IWAD-only run walks from spawn and renders eight headings. These samples do
@@ -185,27 +224,27 @@ not exhaust all cameras, seeds, save formats or human input.
 
 ### Mac qualification results
 
-Seed 1993, native Apple Clang build, 4,000 commits with unchanged topology.
+Four-room hub on Apple Silicon, 4,000 commits with unchanged topology.
+The requested seed was 1993. The 256-cell map used fallback seed 2003.
 Each row covers 1,000 cycles and 8,096 sampled render calls including fixtures.
 Values are CPU averages. Tick cost includes probe assertions, traversal and
 checksums but excludes timed rendering. Peak RSS grew by at most 16 KiB from
 cycle 100 to 1,000, below the 2 MiB regression threshold. The controller uses
-615,936 bytes allocated once per load.
+1,227,184 bytes allocated once per load.
 
 | Cells per room | Tick µs | Solve ms | Retries | Render ms | Peak planes | Peak drawsegs | Opening shorts |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 32 | 1.32 | 0.123 | 45 | 0.119 | 64 | 81 | 979 |
-| 64 | 2.38 | 0.217 | 125 | 0.138 | 95 | 149 | 1,414 |
-| 128 | 4.77 | 0.562 | 247 | 0.170 | 175 | 263 | 2,095 |
-| 256 | 12.28 | 3.146 | 1,197 | 0.228 | 328 | 488 | 2,704 |
+| 32 | 1.34 | 0.125 | 42 | 0.119 | 49 | 81 | 1,188 |
+| 64 | 2.37 | 0.218 | 128 | 0.135 | 102 | 149 | 1,570 |
+| 128 | 4.64 | 0.547 | 229 | 0.167 | 183 | 277 | 2,068 |
+| 256 | 11.91 | 3.294 | 1,249 | 0.226 | 338 | 510 | 2,682 |
 
-The sanitizer pass exposed three pre-existing reads outside arrays. The
+The original two-room qualification exposed three pre-existing reads outside arrays. The
 sprite name list now has room for its null terminator. Grazing views of
 short oblique segments use the tangent table modulo its half-turn period
 and unsigned binary angles for sine indexing. These fixes also apply when
 the lab is disabled. The extra layouts request seeds 42 and 2027. At 256
-cells they compiled with fallback seeds 43 and 2029. At 128 cells the
-second request used 2028.
+cells the hub compiled with fallback seeds 43 and 2030.
 
 ### Fixed capacities and limits
 
