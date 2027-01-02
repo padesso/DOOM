@@ -12,24 +12,69 @@ from PIL import Image
 
 from doomlab import analysis
 from doomlab.reconstruct import GENERATED, generate
-from doomlab.wad import ORDER, ROOT, Wad, raw_map, require
+from doomlab.wad import ROOT, Wad, raw_map, require
+
+
+def rebound(rows, metadata):
+    # Bind the modified records to the exact classic payloads the engine reads.
+    classic = raw_map(rows)
+    directory = struct.unpack_from("<I", classic, 8)[0]
+    h = 2166136261
+    for byte in classic[12:directory] + metadata:
+        h = ((h ^ byte) * 16777619) & 0xFFFFFFFF
+    return raw_map(rows, metadata + struct.pack("<I", h))
 
 
 def corrupt(path):
     wad = Wad(path, b"PWAD")
+    rows = wad.read_map("E1M1")
     raw = wad.lumps["DLAB002"]
-    yield raw[:19]
-    yield b"BAD!" + raw[4:]
-    yield raw[:-1] + bytes([raw[-1] ^ 1])
-    # Exercise semantic validation beyond the map binding.
-    edges = 352 + 4 * len(wad.read_map("E1M1")["SECTORS"])
-    for offset in (8, 16, 24, 352, 356, edges, edges + 2, edges + 6):
+    yield raw_map(rows, raw[:19]), "expected bounded lump"
+    yield raw_map(rows, b"BAD!" + raw[4:]), "unknown reconstruction layout"
+    yield raw_map(rows, raw[:-1] + bytes([raw[-1] ^ 1])), "checksum mismatch"
+
+    # A maximum-size lump must reach the count checks even on a small map.
+    maximum = 20 + 56 * 6 + 4 * (4 * 256 + 5) + 8 * 4096
+    yield raw_map(rows, raw.ljust(maximum, b"\0")), "invalid counts or length"
+    yield raw_map(rows, raw.ljust(maximum + 1, b"\0")), "expected bounded lump"
+
+    cells = 16 + 56 * 6
+    hub = len(rows["SECTORS"]) - 1
+    edges = cells + 4 * (hub + 1)
+    for offset, reason in (
+        (8, "invalid counts"),
+        (16, "invalid theme"),
+        (24, "invalid theme"),
+        (cells, "invalid sector mapping"),
+        (cells + 4, "invalid sector mapping"),
+        (edges, "invalid edge index"),
+        (edges + 2, "invalid edge index"),
+        (edges + 6, "wrong portal flag"),
+    ):
         data = bytearray(raw[:-4])
         data[offset : offset + 2] = b"\xfe\xff"
-        h = 2166136261
-        for byte in b"".join(wad.lumps[k] for k in ORDER) + data:
-            h = ((h ^ byte) * 16777619) & 0xFFFFFFFF
-        yield data + struct.pack("<I", h)
+        yield rebound(rows, data), reason
+
+    # Keep every ID in range. The hub and all cells bordering an approach
+    # must be protected, even when the physical sector starts open.
+    data = bytearray(raw[:-4])
+    data[cells + 4 * hub + 3] = 0
+    yield rebound(rows, data), "invalid observation zone"
+    records = list(struct.iter_unpack("<4H", raw[edges:-4]))
+    portal = next(front for _, front, _, flag in records if flag)
+    data = bytearray(raw[:-4])
+    data[cells + 4 * portal + 3] = 0
+    yield rebound(rows, data), "invalid portal"
+
+    # Reverse one approach-to-hub edge in both the map and the extension.
+    # Swapping the endpoints and sides preserves the two sector outlines.
+    i = next(i for i, edge in enumerate(records) if edge[2] == hub)
+    line, front, back, flag = records[i]
+    a, b, flags, special, tag, right, left = rows["LINEDEFS"][line]
+    rows["LINEDEFS"][line] = (b, a, flags, special, tag, left, right)
+    data = bytearray(raw[:-4])
+    struct.pack_into("<4H", data, edges + 8 * i, line, back, front, flag)
+    yield rebound(rows, data), "invalid hub edge"
 
 
 def main():
@@ -75,13 +120,12 @@ def main():
                 args.append("-stress")
             if count == 64:
                 args.append("-capture")
-                m = Wad(path, b"PWAD").read_map("E1M1")
                 bad = temp / "bad.wad"
-                for data in corrupt(path):
-                    bad.write_bytes(raw_map(m, data))
+                for payload, reason in corrupt(path):
+                    bad.write_bytes(payload)
+                    error = run(bad, "-reconstruct", "-reject").stderr
                     require(
-                        "DLAB002 disabled" in run(bad, "-reconstruct", "-reject").stderr,
-                        "missing diagnostic",
+                        "DLAB002 disabled" in error and reason in error, f"{reason}: {error[-300:]}"
                     )
             result = run(path, *args)
             lines = [

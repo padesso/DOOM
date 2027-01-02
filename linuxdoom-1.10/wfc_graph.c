@@ -105,6 +105,13 @@ static boolean geometry(cell_t *c, const room_t *r)
     return !c->lane || (!s->floorheight && s->ceilingheight == 128 * FRACUNIT);
 }
 
+enum { MAX_EDGES = 4096 };
+
+static int metadataBytes(int cells, int edges)
+{
+    return 20 + 56 * PROFILES + 4 * cells + 8 * edges;
+}
+
 static const char *parse(int map, const byte *data, int len)
 {
     if (len < 20 || (memcmp(data, "V002", 4) && memcmp(data, "V003", 4)))
@@ -113,8 +120,8 @@ static const char *parse(int map, const byte *data, int len)
     int n = word(data + 8);
     int mutable = rooms * n;
     if (n < 32 || n > CAP || numsectors != mutable + rooms + 1 || word(data + 10) != numsectors ||
-        word(data + 12) != numlines || word(data + 14) != PROFILES || numlines > 4096 ||
-        len != 20 + 56 * PROFILES + 4 * numsectors + 8 * numlines)
+        word(data + 12) != numlines || word(data + 14) != PROFILES || numlines > MAX_EDGES ||
+        len != metadataBytes(numsectors, numlines))
         return "invalid counts or length";
     uint32_t h = 2166136261u;
     for (int i = 1; i <= ML_BLOCKMAP; i++)
@@ -198,7 +205,7 @@ static const char *parse(int map, const byte *data, int len)
                 return "invalid observation zone";
         }
     }
-    boolean seen[4096] = {0};
+    boolean seen[MAX_EDGES] = {0};
     int spans[MAX_ROOMS] = {0}, junction[MAX_ROOMS] = {0};
     for (int i = 0; i < numlines; i++, p += 8)
     {
@@ -260,7 +267,8 @@ void WFC_Load(int map)
     if (!M_CheckParm("-reconstruct") || netgame || map != W_CheckNumForName("E1M1"))
         return;
     int index = W_CheckNumForName("DLAB002");
-    if (index != map + ML_BLOCKMAP + 1 || W_LumpLength(index) < 20 || W_LumpLength(index) > 32768 ||
+    if (index != map + ML_BLOCKMAP + 1 || W_LumpLength(index) < 20 ||
+        W_LumpLength(index) > metadataBytes(MAX_CELLS, MAX_EDGES) ||
         lumpinfo[index].handle != lumpinfo[map].handle)
     {
         fprintf(stderr, "DLAB002 disabled: expected bounded lump after E1M1 BLOCKMAP\n");
