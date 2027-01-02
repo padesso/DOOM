@@ -77,6 +77,54 @@ def corrupt(path):
     yield rebound(rows, data), "invalid hub edge"
 
 
+def corrupt_paths(path, count):
+    wad = Wad(path, b"PWAD")
+    rows = wad.read_map("E1M1")
+    raw = wad.lumps["DLAB002"]
+    cells = 16 + 56 * 6
+    edges = cells + len(rows["SECTORS"]) * 4
+    records = list(struct.iter_unpack("<4H", raw[edges:-4]))
+    portal = next(record for record in records if record[3])
+    for cell, reason in (
+        (6 * count + 1, "invalid path section"),
+        (portal[1], "invalid path connection"),
+    ):
+        data = bytearray(raw[:-4])
+        data[cells + cell * 4 + 3] = 0
+        yield rebound(rows, data), reason
+
+    # A 129-cell layout still fits the legacy sector budget. Match the
+    # physical and declared sizes so the V004 density guard must reject it.
+    extra = 6 * (129 - count)
+    oversized = dict(rows, SECTORS=rows["SECTORS"] + [rows["SECTORS"][0]] * extra)
+    data = bytearray(raw[:-4])
+    struct.pack_into("<HH", data, 8, 129, len(oversized["SECTORS"]))
+    data[edges:edges] = bytes(4 * extra)
+    yield rebound(oversized, data), "invalid counts or length"
+
+    # Reverse the shared boundary between adjacent slices without changing
+    # either sector outline. The parser requires increasing slice order.
+    i = next(i for i, (_, a, b, _) in enumerate(records) if a >= 6 * count and b == a + 3)
+    line, front, back, flag = records[i]
+    a, b, flags, special, tag, right, left = rows["LINEDEFS"][line]
+    reversed_link = dict(rows, LINEDEFS=rows["LINEDEFS"].copy())
+    reversed_link["LINEDEFS"][line] = (b, a, flags, special, tag, left, right)
+    data = bytearray(raw[:-4])
+    struct.pack_into("<4H", data, edges + i * 8, line, back, front, flag)
+    yield rebound(reversed_link, data), "invalid path connection"
+
+    # An overlapping doorway edge and its reverse cancel in signed area,
+    # preserving each rectangle while increasing the total opening span.
+    line, front, back, flag = portal
+    a, b, *sides = rows["LINEDEFS"][line]
+    data = bytearray(raw[:-4])
+    for pair in [(a, b), (b, a)]:
+        data.extend(struct.pack("<4H", len(rows["LINEDEFS"]), front, back, flag))
+        rows["LINEDEFS"].append((*pair, *sides))
+    struct.pack_into("<H", data, 12, len(rows["LINEDEFS"]))
+    yield rebound(rows, data), "incomplete room connection"
+
+
 def main():
     mode = sys.argv[1]
     full = mode == "full"
@@ -147,23 +195,10 @@ def main():
         for count in (64, 32, 128) if full or mode == "asan" else (64,):
             path = generate(iwad, profiles, 1993, count, True)
             if count == 64:
-                circuit = Wad(path, b"PWAD")
-                rows = circuit.read_map("E1M1")
-                raw = circuit.lumps["DLAB002"]
-                cells = 16 + 56 * 6
-                # Reject a path with an unprotected center, or an unprotected room mouth.
-                edges = cells + len(rows["SECTORS"]) * 4
-                portal = next(
-                    a for _, a, _, flag in struct.iter_unpack("<4H", raw[edges:-4]) if flag
-                )
-                for cell, reason in (
-                    (6 * count + 1, "invalid path section"),
-                    (portal, "invalid path connection"),
-                ):
-                    data = bytearray(raw[:-4])
-                    data[cells + cell * 4 + 3] = 0
-                    bad.write_bytes(rebound(rows, data))
-                    require(reason in run(bad, "-reconstruct", "-reject").stderr, reason)
+                for payload, reason in corrupt_paths(path, count):
+                    bad.write_bytes(payload)
+                    error = run(bad, "-reconstruct", "-reject").stderr
+                    require(reason in error, f"{reason}: {error[-300:]}")
             flags = ["-capture"] if count == 64 else ["-euclidean", "-jitter", ".17"]
             result = run(path, "-reconstruct", "-paths", *flags)
             require("PATHS 14 " in result.stdout, "missing path traversal")

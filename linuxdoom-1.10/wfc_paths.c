@@ -112,8 +112,8 @@ static void section(cell_t *c, const room_t *owner, int slice, double openAmount
         if (s.light > 248)
             s.light = 248;
     }
-    // No moving floor under the player. Recesses always exceed a 24-unit step.
-    s.floor = c->lane ? 0 : lround((128 - (slice % 2 ? 64 : 96) * openAmount) * FRACUNIT);
+    // No moving floor under the player. Allow for a 24-unit step from z=16.
+    s.floor = c->lane ? 0 : lround((128 - (slice % 2 ? 64 : 80) * openAmount) * FRACUNIT);
     s.ceiling = lround((128 + (slice % 2 ? 48 : 96) * openAmount) * FRACUNIT);
     c->next = s;
 }

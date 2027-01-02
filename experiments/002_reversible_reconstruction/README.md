@@ -147,7 +147,8 @@ and another 128-wide bay, ordered by increasing X or Y across the link.
 The nearest room supplies each half’s materials. Both room clocks drive
 each slice. The larger opening wins, so ending one wave cannot close a
 passage still opening from the other side. The side floors stay at least
-32 units above the aisle, beyond the player's 24-unit step.
+48 units above the aisle. Even a player running off a 16-unit platform
+cannot reach a bay with the engine's 24-unit step.
 
 Version 003 fixes four 1,280-square rooms on the south, north, east and
 west axes at a distance of 1,344 from the origin. Each 448-wide opening
@@ -224,7 +225,9 @@ deterministic plane and wall fixtures, checks each of 281 wave samples in
 reverse, perturbs domains, exhausts validation retries, injects malformed
 records, uses P_TryMove and P_Ticker for crossings, and renders eight headings
 at sampled times. The circuit test walks all 14 directed crossings and checks
-reversals, overlapping clocks, bay collision and first-person image changes.
+randomized reversals, overlapping clocks, running approaches to open bays
+and first-person image changes. The 281-sample reversal check includes
+passage geometry and verifies that the circuit wave starts at doorways.
 Full and ASan runs cover 32, 64 and 128 cells per room. Legacy tests walk all
 12 directed hub trips and both trips in the original layout. They check early
 returns, selection, concurrent changes and committed geometry. The hub stress

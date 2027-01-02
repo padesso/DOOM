@@ -84,12 +84,12 @@ static void mechanical(room_t *r)
     assert(players->mo->z == 0);
 }
 
-static unsigned physical(room_t *r)
+static unsigned physicalCells(cell_t *cells, int count)
 {
     unsigned h = 1;
-    for (int i = 0; i < lab->count; i++)
+    for (int i = 0; i < count; i++)
     {
-        cell_t *c = &r->cells[i];
+        cell_t *c = &cells[i];
         sector_t *s = c->sector;
         assert(c->current.floor == s->floorheight && c->current.ceiling == s->ceilingheight &&
                c->current.flat == s->floorpic && c->current.lid == s->ceilingpic &&
@@ -104,6 +104,20 @@ static unsigned physical(room_t *r)
         }
     }
     return h;
+}
+
+static unsigned physical(room_t *r) { return physicalCells(r->cells, lab->count); }
+
+static unsigned sampleWave(room_t *r, int i)
+{
+    assert(WFC_Animate(r, i / 280.));
+    unsigned h = physical(r);
+    if (!lab->paths)
+        return h;
+    WFC_MovePaths();
+    assert(!lab->pathBlocked);
+    unsigned paths = physicalCells(lab->cells + lab->mutableCount, LINKS * PATH_CELLS);
+    return checksum(h, &paths, sizeof(paths));
 }
 
 static void wave(room_t *r)
@@ -125,22 +139,24 @@ static void wave(room_t *r)
     unsigned before = physical(r);
     for (int i = 0; i <= 280; i++)
     {
-        assert(WFC_Animate(r, i / 280.));
-        states[i] = physical(r);
+        states[i] = sampleWave(r, i);
         if (i == 1)
-            assert(r->cells[far].progress > 0 && r->cells[near].progress == 0);
+        {
+            int first = lab->paths ? near : far, last = lab->paths ? far : near;
+            assert(r->cells[first].progress > 0 && r->cells[last].progress == 0);
+        }
         if (i % 14 == 0)
             assert(!render(players, -1));
     }
-    assert(states[280] != before);
+    assert(states[280] != states[0]);
     for (int i = 280; i >= 0; i--)
     {
-        assert(WFC_Animate(r, i / 280.) && physical(r) == states[i]);
+        assert(sampleWave(r, i) == states[i]);
         if (i % 5 == 1)
             for (int j = 0; j < 5; j++)
             {
-                assert(WFC_Animate(r, (i - 1) / 280.) && physical(r) == states[i - 1]);
-                assert(WFC_Animate(r, i / 280.) && physical(r) == states[i]);
+                assert(sampleWave(r, i - 1) == states[i - 1]);
+                assert(sampleWave(r, i) == states[i]);
             }
     }
     assert(physical(r) == before);
@@ -468,11 +484,11 @@ static void checkPath(int k, boolean openBay)
         cell_t *c = cells + i;
         sector_t *s = c->sector;
         assert(c->current.floor == s->floorheight && c->current.ceiling == s->ceilingheight);
-        assert(c->lane ? s->floorheight == 0 : s->floorheight > 24 * FRACUNIT);
+        assert(c->lane ? s->floorheight == 0 : s->floorheight > (16 + 24) * FRACUNIT);
         if (openBay)
         {
             assert(s->ceilingheight >= 176 * FRACUNIT);
-            assert(c->lane || s->floorheight == (i / 3 % 2 ? 64 : 32) * FRACUNIT);
+            assert(c->lane || s->floorheight == (i / 3 % 2 ? 64 : 48) * FRACUNIT);
         }
         else
         {
@@ -480,6 +496,32 @@ static void checkPath(int k, boolean openBay)
             assert(c->lane || s->floorheight == s->ceilingheight);
         }
     }
+}
+
+static unsigned randomState = 12345;
+static unsigned randomTest(void)
+{
+    randomState = randomState * 1103515245u + 12345u;
+    return randomState >> 8;
+}
+
+// Simulate leaving a 16-unit platform at maximum horizontal speed. The
+// engine compares the step to the falling player's z, not the aisle floor.
+static void runningApproach(room_t *a)
+{
+    mobj_t *mo = players->mo;
+    fixed_t x = mo->x, y = mo->y;
+    assert(P_TryMove(mo, (a->cx + 144) * FRACUNIT, (a->cy + 576) * FRACUNIT));
+    mo->z = 16 * FRACUNIT;
+    mo->momy = MAXMOVE;
+    for (int t = 0; t < 10; t++)
+    {
+        P_MobjThinker(mo);
+        assert(mo->floorz == 0 && mo->y <= (a->cy + 640) * FRACUNIT - mo->radius);
+    }
+    assert(mo->z == 0 && mo->y > (a->cy + 600) * FRACUNIT);
+    mo->momx = mo->momy = 0;
+    assert(P_TryMove(mo, x, y));
 }
 
 static void circuit(void)
@@ -518,6 +560,8 @@ static void circuit(void)
         // A raised side bay must not admit a player who could be trapped.
         mobj_t *mo = players->mo;
         assert(!P_TryMove(mo, mo->x + dy * 96 * FRACUNIT, mo->y + dx * 96 * FRACUNIT));
+        if (!step)
+            runningApproach(a);
         // Reenter the same doorway and require an exact physical restoration.
         walkAxis(a->cx + dx * 608, a->cy + dy * 608);
         assert(a->occupied && a->phase == RESTORING);
@@ -525,6 +569,25 @@ static void circuit(void)
             tick();
         assert(a->valid && a->phase == STABLE && physical(a) == before);
         checkPath(link, false);
+        // Resume the same target after partial reversals on every route.
+        int turns = 1 + randomTest() % 3;
+        for (int i = 0; i < turns; i++)
+        {
+            walkAxis(a->cx + dx * 664, a->cy + dy * 664);
+            int stop = 35 + randomTest() % 180;
+            for (int j = 0; j < 280 && a->progress < stop / 280.; j++)
+                tick();
+            assert(a->progress >= stop / 280. && solution(a) == target);
+            double peak = a->progress;
+            walkAxis(a->cx + dx * 608, a->cy + dy * 608);
+            int wait = randomTest() % 65;
+            while (wait--)
+                tick();
+            assert(a->progress < peak && a->valid && solution(a) == target);
+        }
+        for (int i = 0; i < 300 && a->position; i++)
+            tick();
+        assert(a->phase == STABLE && physical(a) == before);
         walkAxis(b->cx - dx * 616, b->cy - dy * 616);
         assert(b->occupied && a->phase == RECONSTRUCTING && solution(a) == target);
         for (int i = 0; i < 420 && a->phase != STABLE; i++)
@@ -559,12 +622,6 @@ static void circuit(void)
     printf("PATHS 14 directed crossings, reversals and overlapping clocks passed\n");
 }
 
-static unsigned randomState = 12345;
-static unsigned randomTest(void)
-{
-    randomState = randomState * 1103515245u + 12345u;
-    return randomState >> 8;
-}
 static void cycles(int count, unsigned initial)
 {
     long warm = 0;
@@ -674,6 +731,7 @@ int main(int argc, char **argv)
     if (M_CheckParm("-paths"))
     {
         assert(lab->paths && lab->roomCount == 6);
+        wave(&lab->rooms[1]);
         circuit();
         assert(topology() == initial);
         return 0;
