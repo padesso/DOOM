@@ -39,8 +39,44 @@ def themes(profiles, walls):
     return result
 
 
-def plan(profiles, walls, seed, density, rooms=4):
-    require(rooms in (2, 4), "expected two or four rooms")
+# V004. The outer circuit runs A-B-C-D-E-F-A, with a shortcut B-E.
+CENTERS = {
+    "A": (-832, -1664),
+    "B": (-832, 0),
+    "C": (-832, 1664),
+    "D": (832, 1664),
+    "E": (832, 0),
+    "F": (832, -1664),
+}
+LINKS = ("AB", "BC", "CD", "ED", "FE", "AF", "BE")
+
+
+def paths(world):
+    for a, b in LINKS:
+        x, y = CENTERS[a]
+        dest = CENTERS[b]
+        horizontal = dest[0] != x
+        world["routes"].append({"rooms": [a, b], "path": [(x, y), dest]})
+        # First and last three slices inherit the nearer room's materials.
+        for step in range(6):
+            pal = world["profiles"][world["rooms"][a if step < 3 else b]["profile"]]
+            start = 640 + step * 64
+            for lo, hi in ((-224, -96), (-96, 96), (96, 224)):
+                rect = (
+                    sh.box(x + start, y + lo, x + start + 64, y + hi)
+                    if horizontal
+                    else sh.box(x + lo, y + start, x + hi, y + start + 64)
+                )
+                lane = lo == -96
+                state = [0 if lane else 128, 128, pal["floor"], pal["ceiling"], pal["light"], 0, 0]
+                add(world, a + b, rect, "path", state, pal["wall"] if lane else pal["accent"])
+                world["cells"][-1].update(kind=0 if lane else 1, lane=lane)
+
+
+def plan(profiles, walls, seed, density, rooms=6):
+    require(rooms in (2, 4, 6), "expected two, four or six rooms")
+    if rooms == 6:
+        require(density <= 128, "six rooms support 32..128 cells per room")
     # Local X follows the portal, local Y points from the hub into a chamber.
     # The four arms start beyond the half-width of the perpendicular rooms.
     portal = 704 if rooms == 4 else 320
@@ -66,21 +102,26 @@ def plan(profiles, walls, seed, density, rooms=4):
         "routes": [],
     }
     approaches = []
-    for r, name in enumerate("ABCD"[:rooms]):
-        sign = (-1, 1, 1, -1)[r]
-        transform = (1, 0, 0, 1, 0, 0) if r < 2 else (0, 1, 1, 0, 0, 0)
+    for r, name in enumerate("ABCDEF"[:rooms]):
         pal = world["profiles"][r]
-        cy = sign * center
-        world["rooms"][name] = {
-            "center": (0, cy) if r < 2 else (cy, 0),
-            "half": (640, 640),
-            "profile": r,
-            "portal_axis": "y" if r < 2 else "x",
-            "portal": sign * portal,
-        }
-        approach = sh.box(-224, sign * hub, 224, sign * portal)
-        approaches.append((name, affine_transform(approach, transform)))
-        bounds = sh.box(-640, cy - 640, 640, cy + 640)
+        if rooms == 6:
+            cx, cy = CENTERS[name]
+            sign = 1 if r % 2 else -1
+            transform = (1, 0, 0, 1, 0, 0)
+            room = {"center": (cx, cy)}
+        else:
+            sign = (-1, 1, 1, -1)[r]
+            transform = (1, 0, 0, 1, 0, 0) if r < 2 else (0, 1, 1, 0, 0, 0)
+            cx, cy = 0, sign * center
+            room = {
+                "center": (0, cy) if r < 2 else (cy, 0),
+                "portal_axis": "y" if r < 2 else "x",
+                "portal": sign * portal,
+            }
+            approach = sh.box(-224, sign * hub, 224, sign * portal)
+            approaches.append((name, affine_transform(approach, transform)))
+        world["rooms"][name] = dict(room, half=(640, 640), profile=r)
+        bounds = sh.box(cx - 640, cy - 640, cx + 640, cy + 640)
         rng = Random(f"{seed}/{name}")
         for _ in range(160):
             cells = quantize(voronoi(bounds, density, rng, cfg)[0])
@@ -88,11 +129,28 @@ def plan(profiles, walls, seed, density, rooms=4):
                 break
         else:
             raise ValueError("no valid snapped partition, try a different seed")
+        mouths = []
+        if rooms == 6:
+            for link in LINKS:
+                if name not in link:
+                    continue
+                dx, dy = CENTERS[link.replace(name, "")]
+                if dx != cx:
+                    edge = cx + (640 if dx > cx else -640)
+                    mouths.append(sh.box(edge - 64, cy - 240, edge + 64, cy + 240))
+                else:
+                    edge = cy + (640 if dy > cy else -640)
+                    mouths.append(sh.box(cx - 240, edge - 64, cx + 240, edge + 64))
         for poly in cells:
             x, y = poly.centroid.coords[0]
-            lane = poly.intersects(sh.box(-56, cy - 640, 56, cy + 640)) or poly.intersects(
-                sh.box(-240, -portal - 80, 240, portal + 80)
-            )
+            x -= cx
+            lane = poly.intersects(sh.box(cx - 56, cy - 640, cx + 56, cy + 640))
+            if rooms == 6:
+                # Keep both centerlines and the full mouths of the moving bays clear.
+                lane |= poly.intersects(sh.box(cx - 640, cy - 56, cx + 640, cy + 56))
+                lane |= any(poly.intersects(mouth) for mouth in mouths)
+            else:
+                lane |= poly.intersects(sh.box(-240, -portal - 80, 240, portal + 80))
             role = 0
             if not lane:
                 if abs(x - 310 * sign) < 120 and abs(y - cy) < 300:
@@ -118,6 +176,9 @@ def plan(profiles, walls, seed, density, rooms=4):
                 pal["wall"],
             )
             world["cells"][-1].update(kind=role, lane=lane)
+    if rooms == 6:
+        paths(world)
+        return world
     for a, b in combinations(world["rooms"], 2):
         path = [world["rooms"][a]["center"], (0, 0), world["rooms"][b]["center"]]
         world["routes"].append({"rooms": [a, b], "path": path})
@@ -142,7 +203,7 @@ def metadata(world, wad):
     out = bytearray(
         struct.pack(
             "<4sIHHHH",
-            b"V002" if len(world["rooms"]) == 2 else b"V003",
+            {2: b"V002", 4: b"V003", 6: b"V004"}[len(world["rooms"])],
             world["config"]["seed"],
             world["config"]["density"],
             len(world["cells"]),
@@ -180,11 +241,11 @@ def metadata(world, wad):
 
 
 def generate(
-    iwad, profiles, seed, density, measure=False, dest=GENERATED / "reconstruction", *, rooms=4
+    iwad, profiles, seed, density, measure=False, dest=GENERATED / "reconstruction", *, rooms=6
 ):
     resources = Wad(iwad).resources()
     dest.mkdir(parents=True, exist_ok=True)
-    stem = "hub" if rooms == 4 else "rooms"
+    stem = {2: "rooms", 4: "hub", 6: "paths"}[rooms]
     path = dest / f"{stem}-{density}.wad"
     report_path = path.with_suffix(".json")
     for target in (path, report_path):
@@ -199,7 +260,7 @@ def generate(
             require("DLAB002" in Wad(path, b"PWAD").lumps, "not a reconstruction PWAD")
     with TemporaryDirectory(dir=dest) as folder:
         temp = Path(folder) / path.name
-        attempts = 48 if rooms == 4 else 10
+        attempts = 48 if rooms >= 4 else 10
         for attempt in range(attempts):
             world = plan(profiles, resources[0], seed, density, rooms)
             try:
@@ -225,7 +286,7 @@ def generate(
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--iwad", type=Path, default=os.getenv("DOOMLAB_IWAD", ROOT / "DOOM.WAD"))
-    parser.add_argument("--rooms", type=int, choices=(2, 4), default=4)
+    parser.add_argument("--rooms", type=int, choices=(2, 4, 6), default=6)
     parser.add_argument("--density", type=int, default=64)
     parser.add_argument("--seed", type=int, default=1993)
     parser.add_argument("--suite", action="store_true")
@@ -236,7 +297,8 @@ def main():
     if args.probe:
         subprocess.run([ROOT / "tests/build-probe.sh"], check=True)
     profiles = analysis.analyze(Wad(args.iwad), GENERATED / "profiles")
-    for density in (32, 64, 128, 256) if args.suite else [args.density]:
+    densities = (32, 64, 128) if args.rooms == 6 else (32, 64, 128, 256)
+    for density in densities if args.suite else [args.density]:
         path = generate(args.iwad, profiles, args.seed, density, args.probe, rooms=args.rooms)
     if args.play:
         options = args.options[1:] if args.options[:1] == ["--"] else args.options

@@ -13,8 +13,12 @@
 enum
 {
     CAP = 256,
-    MAX_ROOMS = 4,
-    MAX_CELLS = MAX_ROOMS * (CAP + 1) + 1,
+    MAX_ROOMS = 6,
+    LINKS = 7,
+    SLICES = 6,
+    PATH_CELLS = SLICES * 3,
+    // The dense four-room hub remains the largest supported map.
+    MAX_CELLS = 4 * (CAP + 1) + 1,
     TILE = 16,
     PAD = TILE / 2 + 16,
     GRID = 1280 / TILE,
@@ -87,7 +91,7 @@ typedef struct
     int index, profile, nextProfile, selection;
     // World axis and direction from the junction into this room.
     boolean horizontal;
-    int sign, portal;
+    int sign, portal, cx, cy;
     unsigned seed, targetSeed;
     phase_t phase;
     boolean occupied, valid, paused, blocked;
@@ -99,6 +103,7 @@ typedef struct
 typedef struct
 {
     int count, roomCount, mutableCount;
+    boolean paths, pathBlocked;
     theme_t themes[PROFILES];
     room_t rooms[MAX_ROOMS];
     cell_t cells[MAX_CELLS];
@@ -112,20 +117,32 @@ typedef struct
     boolean euclidean, dark;
 } lab_t;
 extern lab_t *lab;
+extern const int WFC_Links[LINKS][2];
+void WFC_PathLayout(void);
+boolean WFC_PathCell(int index, const cell_t *c);
+boolean WFC_PathEdge(int a, int b, const line_t *line);
+double WFC_PathDistance(const room_t *r, const cell_t *c);
+void WFC_MovePaths(void);
 
-// The grid and overlays always look from the portal toward the far wall.
-// Axis selection works for both map units and engine fixed-point coordinates.
+// Circuit rooms use north-up grids. Older rooms face away from the hub.
+// Coordinates here are in map units. Legacy layouts use a zero origin.
 static inline double WFC_Across(const room_t *r, double x, double y)
 {
-    return r->horizontal ? y : x;
+    return r->horizontal ? y : x - r->cx;
 }
 static inline double WFC_Outward(const room_t *r, double x, double y)
 {
-    return r->sign * (r->horizontal ? x : y);
+    return r->sign * (r->horizontal ? x : y - r->cy);
 }
 static inline fixed_t WFC_Depth(const room_t *r, const mobj_t *mo)
 {
-    return (fixed_t)WFC_Outward(r, mo->x, mo->y) - r->portal * FRACUNIT;
+    if (lab->paths)
+    {
+        int dx = abs(mo->x - r->cx * FRACUNIT);
+        int dy = abs(mo->y - r->cy * FRACUNIT);
+        return 640 * FRACUNIT - (dx > dy ? dx : dy);
+    }
+    return r->sign * (r->horizontal ? mo->x : mo->y) - r->portal * FRACUNIT;
 }
 
 static inline boolean WFC_Same(architecture_t a, architecture_t b)
@@ -133,6 +150,7 @@ static inline boolean WFC_Same(architecture_t a, architecture_t b)
     return a.floor == b.floor && a.ceiling == b.ceiling && a.flat == b.flat && a.lid == b.lid &&
            a.wall == b.wall && a.light == b.light;
 }
+boolean WFC_ApplyCells(cell_t *cells, int count);
 boolean WFC_Apply(room_t *r);
 boolean WFC_Animate(room_t *r, double progress);
 void WFC_Configure(void);

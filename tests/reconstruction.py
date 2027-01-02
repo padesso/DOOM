@@ -77,6 +77,54 @@ def corrupt(path):
     yield rebound(rows, data), "invalid hub edge"
 
 
+def corrupt_paths(path, count):
+    wad = Wad(path, b"PWAD")
+    rows = wad.read_map("E1M1")
+    raw = wad.lumps["DLAB002"]
+    cells = 16 + 56 * 6
+    edges = cells + len(rows["SECTORS"]) * 4
+    records = list(struct.iter_unpack("<4H", raw[edges:-4]))
+    portal = next(record for record in records if record[3])
+    for cell, reason in (
+        (6 * count + 1, "invalid path section"),
+        (portal[1], "invalid path connection"),
+    ):
+        data = bytearray(raw[:-4])
+        data[cells + cell * 4 + 3] = 0
+        yield rebound(rows, data), reason
+
+    # A 129-cell layout still fits the legacy sector budget. Match the
+    # physical and declared sizes so the V004 density guard must reject it.
+    extra = 6 * (129 - count)
+    oversized = dict(rows, SECTORS=rows["SECTORS"] + [rows["SECTORS"][0]] * extra)
+    data = bytearray(raw[:-4])
+    struct.pack_into("<HH", data, 8, 129, len(oversized["SECTORS"]))
+    data[edges:edges] = bytes(4 * extra)
+    yield rebound(oversized, data), "invalid counts or length"
+
+    # Reverse the shared boundary between adjacent slices without changing
+    # either sector outline. The parser requires increasing slice order.
+    i = next(i for i, (_, a, b, _) in enumerate(records) if a >= 6 * count and b == a + 3)
+    line, front, back, flag = records[i]
+    a, b, flags, special, tag, right, left = rows["LINEDEFS"][line]
+    reversed_link = dict(rows, LINEDEFS=rows["LINEDEFS"].copy())
+    reversed_link["LINEDEFS"][line] = (b, a, flags, special, tag, left, right)
+    data = bytearray(raw[:-4])
+    struct.pack_into("<4H", data, edges + i * 8, line, back, front, flag)
+    yield rebound(reversed_link, data), "invalid path connection"
+
+    # An overlapping doorway edge and its reverse cancel in signed area,
+    # preserving each rectangle while increasing the total opening span.
+    line, front, back, flag = portal
+    a, b, *sides = rows["LINEDEFS"][line]
+    data = bytearray(raw[:-4])
+    for pair in [(a, b), (b, a)]:
+        data.extend(struct.pack("<4H", len(rows["LINEDEFS"]), front, back, flag))
+        rows["LINEDEFS"].append((*pair, *sides))
+    struct.pack_into("<H", data, 12, len(rows["LINEDEFS"]))
+    yield rebound(rows, data), "incomplete room connection"
+
+
 def main():
     mode = sys.argv[1]
     full = mode == "full"
@@ -87,6 +135,7 @@ def main():
     output = GENERATED / "reconstruction"
     with TemporaryDirectory() as directory:
         temp = Path(directory)
+        bad = temp / "bad.wad"
 
         def run(path, *options):
             p = subprocess.run(
@@ -100,7 +149,7 @@ def main():
                 text=True,
                 timeout=120,
             )
-            require(p.returncode == 0, p.stderr[-1200:])
+            require(p.returncode == 0, f"probe exited {p.returncode}: {p.stderr[-1200:]}")
             return p
 
         baseline = run("-", "-baseline")
@@ -111,7 +160,7 @@ def main():
         require("TRAVERSAL 2 " in legacy_run.stdout, "missing two-room traversal")
         report = {}
         for count in (64, 32, 128, 256) if full else (64,):
-            path = generate(iwad, profiles, 1993, count, True)
+            path = generate(iwad, profiles, 1993, count, True, rooms=4)
             traversal = run(path, "-reconstruct", "-traverse")
             require("TRAVERSAL 12 " in traversal.stdout, "missing hub traversal")
             print(traversal.stdout.splitlines()[-1])
@@ -120,7 +169,6 @@ def main():
                 args.append("-stress")
             if count == 64:
                 args.append("-capture")
-                bad = temp / "bad.wad"
                 for payload, reason in corrupt(path):
                     bad.write_bytes(payload)
                     error = run(bad, "-reconstruct", "-reject").stderr
@@ -141,10 +189,28 @@ def main():
             # tangent wrap and unsigned fine-angle indexing in the renderer.
             for seed in (42, 2027):
                 for count in (32, 64, 128, 256):
-                    path = generate(iwad, profiles, seed, count, dest=temp)
+                    path = generate(iwad, profiles, seed, count, dest=temp, rooms=4)
                     result = run(path, "-reconstruct", "-euclidean", "-jitter", ".17", "-retain")
                     report[f"{seed}/{count}"] = result.stdout.splitlines()[-1]
-        for i in range(5):
+        for count in (64, 32, 128) if full or mode == "asan" else (64,):
+            path = generate(iwad, profiles, 1993, count, True)
+            if count == 64:
+                for payload, reason in corrupt_paths(path, count):
+                    bad.write_bytes(payload)
+                    error = run(bad, "-reconstruct", "-reject").stderr
+                    require(reason in error, f"{reason}: {error[-300:]}")
+            flags = ["-capture"] if count == 64 else ["-euclidean", "-jitter", ".17"]
+            result = run(path, "-reconstruct", "-paths", *flags)
+            require("PATHS 14 " in result.stdout, "missing path traversal")
+            report[f"paths/{count}"] = result.stdout.splitlines()[-1]
+            print(report[f"paths/{count}"], flush=True)
+        # The first-person camera stays fixed at each end for these pairs.
+        for i in (5, 7):
+            first, last = [(temp / f"wave-{j}.raw").read_bytes() for j in (i, i + 1)]
+            delta = sum(a != b for a, b in zip(first, last)) / len(first)
+            print(f"Path view {i}: {delta:.1%} of pixels changed")
+            require(delta > 0.2, "path transition barely visible")
+        for i in range(9):
             pixels = (temp / f"wave-{i}.raw").read_bytes()
             require(len(set(pixels)) > 8, "blank frame")
             image = Image.frombytes("P", (320, 200), pixels)

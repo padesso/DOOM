@@ -64,14 +64,15 @@ static int nextProfile(const room_t *r)
     {
         const room_t *other = &lab->rooms[i];
         used[other->profile] = true;
-        if (other != r && (other->valid || other->phase == RELEASED ||
-                           other->phase == SOLVING || other->phase == VALIDATING))
+        if (other != r && (other->valid || other->phase == RELEASED || other->phase == SOLVING ||
+                           other->phase == VALIDATING))
             used[other->nextProfile] = true;
     }
     for (int i = 0; i < PROFILES; i++)
         if (!used[(next + i) % PROFILES])
             return (next + i) % PROFILES;
-    return next;
+    // Six rooms can occupy every theme. Skip the next room in the circuit.
+    return lab->paths ? (r->profile + 2) % PROFILES : next;
 }
 
 static void release(room_t *r)
@@ -93,9 +94,10 @@ static void occupancy(room_t *r)
     mobj_t *mo = players[consoleplayer].mo;
     int id = lab->owner[mo->subsector->sector - sectors] - 1;
     fixed_t depth = WFC_Depth(r, mo);
-    // Only an approach sector can release a room. The eight-unit deadband
-    // lies within a permanent threshold, narrower than one player radius.
-    if (r->occupied && id == lab->mutableCount + r->index && depth <= -8 * FRACUNIT)
+    // Require path membership as well as crossing the eight-unit deadband.
+    // The same room may now have doors on three different sides.
+    boolean inPath = lab->paths ? id >= lab->mutableCount : id == lab->mutableCount + r->index;
+    if (r->occupied && inPath && depth <= -8 * FRACUNIT)
     {
         r->occupied = false;
         lab->selected = r->index;
@@ -193,6 +195,9 @@ void WFC_Tick(void)
             break;
         }
     }
+    // Sample both ends after all room clocks have advanced.
+    if (lab->paths)
+        WFC_MovePaths();
 }
 
 // Leave menu function keys, automap and screen-size shortcuts alone.
