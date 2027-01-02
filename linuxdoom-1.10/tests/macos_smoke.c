@@ -37,12 +37,14 @@ static void WriteFixture(void)
     };
     static const byte palette[768] = {[42 * 3] = 255};
     static const byte sound[9] = {3,0,17,43,1,0,0,0,200};
+    static const byte bank[8 + 175 * 36] = "#OPL_II#";
     // One tick of silence to exercise the game's song selection and lifetime.
     static const byte score[] = {'M','U','S',26, 3,0, 16,0, 0,0,0,0,0,0,0,0, 0xd0,1,0x60};
     static const struct { char name[8]; const byte *data; int size; } lumps[] = {
         {"PNAMES", names, sizeof(names)}, {"TEST", patch, sizeof(patch)},
         {"TEXTURE1", texture, sizeof(texture)}, {"PLAYPAL", palette, sizeof(palette)},
         {"COLORMAP", palette, 256}, {"DSPISTOL", sound, sizeof(sound)},
+        {"GENMIDI", bank, sizeof(bank)}, {"D_INTROA", score, sizeof(score)},
         {"D_INTRO", score, sizeof(score)}, {"D_E1M1", score, sizeof(score)},
         {"S_START"}, {"S_END"}, {"F_START"}, {"F_END"}
     };
@@ -137,22 +139,128 @@ static void CheckMusic(void)
 {
     float output[1024] = {0};
     S_StartMusic(mus_intro);
-    assert(I_QrySongPlaying(S_music[mus_intro].handle));
+    assert(I_QrySongPlaying(S_music[mus_introa].handle));
     S_PauseSound();
     I_MixMusic(output, 512);
-    assert(I_QrySongPlaying(S_music[mus_intro].handle));
+    assert(I_QrySongPlaying(S_music[mus_introa].handle));
     S_ResumeSound();
     I_MixMusic(output, 512);
     S_UpdateSounds(NULL);
-    assert(!S_music[mus_intro].data);
+    assert(!S_music[mus_introa].data);
 
     S_ChangeMusic(mus_e1m1, true);
     I_MixMusic(output, 512);
     assert(I_QrySongPlaying(S_music[mus_e1m1].handle));
     S_ChangeMusic(mus_intro, false);
-    assert(!S_music[mus_e1m1].data && S_music[mus_intro].data);
+    assert(!S_music[mus_e1m1].data && S_music[mus_introa].data);
     S_StopMusic();
-    assert(!S_music[mus_intro].data);
+    assert(!S_music[mus_introa].data);
+    // Simulate the earlier FM lump belonging to a different WAD.
+    int fm = W_GetNumForName("D_INTROA");
+    int source = lumpinfo[fm].handle;
+    lumpinfo[fm].handle = -1;
+    S_StartMusic(mus_intro);
+    assert(S_music[mus_intro].data && !S_music[mus_introa].data);
+    S_StopMusic();
+    lumpinfo[fm].handle = source;
+    I_CycleMusicMode();
+    I_CycleMusicMode();
+    S_StartMusic(mus_intro);
+    assert(S_music[mus_intro].data && !S_music[mus_introa].data);
+    S_StopMusic();
+    I_CycleMusicMode();
+}
+
+static void CheckMusicKey(void)
+{
+    extern int key_use, key_music, showMessages;
+    extern patch_t *hu_font[HU_FONTSIZE];
+    for (int i = 0; i < HU_FONTSIZE; ++i)
+        hu_font[i] = W_CacheLumpName("TEST", PU_STATIC);
+    gameepisode = gamemap = 1;
+    HU_Start();
+    showMessages = 0;
+    eventtail = eventhead; // Prior checks inspected the pending events directly.
+    SDL_Event key = {.type = SDL_KEYDOWN};
+    key.key.keysym.scancode = SDL_SCANCODE_GRAVE;
+    // The layout character would normally trigger a screen-size change.
+    key.key.keysym.sym = SDLK_MINUS;
+    gamestate = GS_LEVEL;
+    S_ChangeMusic(mus_e1m1, true);
+    int song = S_music[mus_e1m1].handle;
+    assert(I_MusicMode() == SB16_CLASSIC);
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    D_ProcessEvents();
+    assert(I_MusicMode() == SB16_ENHANCED);
+    screens[0][0] = 0;
+    HU_Drawer();
+    assert(screens[0][0] == 42);
+    showMessages = 1;
+    players[consoleplayer].message = "PICKUP";
+    HU_Ticker();
+    assert(!players[consoleplayer].message);
+    automapactive = true;
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    D_ProcessEvents();
+    assert(I_MusicMode() == SB16_ENHANCED); // Automap took zoom-out.
+    automapactive = false;
+    key.key.repeat = 1;
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    D_ProcessEvents();
+    key.key.repeat = 0;
+
+    SDL_Event opener = {.type = SDL_KEYDOWN};
+    opener.key.keysym.sym = SDLK_ESCAPE;
+    assert(SDL_PushEvent(&opener) == 1);
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    D_ProcessEvents();
+    assert(menuactive && I_MusicMode() == SB16_ENHANCED);
+    menuactive = false;
+    netgame = true;
+    key.key.keysym.sym = SDLK_HASH;
+    key_music = opener.key.keysym.sym = SDLK_t;
+    assert(SDL_PushEvent(&opener) == 1);
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    D_ProcessEvents();
+    assert(chat_on && I_MusicMode() == SB16_ENHANCED);
+    assert(HU_dequeueChatChar() && HU_dequeueChatChar() == '#');
+    netgame = chat_on = false;
+
+    key_music = 0;
+    extern boolean gamekeydown[];
+    int saved = key_use;
+    key_use = key.key.keysym.sym = SDLK_BACKQUOTE;
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    D_ProcessEvents();
+    assert(gamekeydown[key_use] && I_MusicMode() == SB16_ENHANCED);
+    key.type = SDL_KEYUP;
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    D_ProcessEvents();
+    assert(!gamekeydown[key_use]);
+    key_use = saved;
+
+    key.type = SDL_KEYDOWN;
+    key_music = key.key.keysym.sym = SDLK_BACKSLASH;
+    key.key.keysym.scancode = SDL_SCANCODE_BACKSLASH;
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    D_ProcessEvents();
+    assert(I_MusicMode() == MAC_MIDI);
+    key_music = key.key.keysym.sym = SDLK_9;
+    key.key.keysym.scancode = SDL_SCANCODE_9;
+    assert(SDL_PushEvent(&key) == 1);
+    I_StartTic();
+    D_ProcessEvents();
+    assert(I_MusicMode() == SB16_CLASSIC && I_QrySongPlaying(song));
+    key_music = 0;
+    S_StopMusic();
 }
 
 static void CheckPositionalSound(void)
@@ -261,6 +369,7 @@ int main(int argc, char **argv)
     I_StartTic();
     assert(eventhead == before + 1 && events[before].data1 == KEY_BACKSPACE);
     chat_on = false;
+    CheckMusicKey();
     Z_CheckHeap();
     I_ShutdownMusic();
     I_ShutdownSound();

@@ -1513,6 +1513,13 @@ boolean M_Responder (event_t* ev)
     }
 		
     
+#ifdef USE_SDL2
+    // Let the game handle the physical grave key if this layout translates
+    // it to a size accelerator. Active automap and chat retain first use.
+    if ((ch == KEY_MINUS || ch == KEY_EQUALS) && G_IsMusicKey(ev))
+        return false;
+#endif
+
     // F-Keys
     if (!menuactive)
 	switch(ch)

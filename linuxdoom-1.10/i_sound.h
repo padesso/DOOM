@@ -92,10 +92,15 @@ I_UpdateSoundParams
 //
 #ifdef USE_SDL2
 enum { MUSIC_RATE = 44100 };
+typedef enum { SB16_CLASSIC, SB16_ENHANCED, MAC_MIDI, MUSIC_MODES } music_mode_t;
+void I_InitMusic(const void *bank, int length);
 int I_MusicEnabled(void);
+music_mode_t I_MusicMode(void);
+char *I_CycleMusicMode(void);
 void I_MixMusic(float *stereo, unsigned frames);
-#endif
+#else
 void I_InitMusic(void);
+#endif
 void I_ShutdownMusic(void);
 // Volume.
 void I_SetMusicVolume(int volume);

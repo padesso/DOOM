@@ -58,6 +58,9 @@ rcsid[] = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 #include "p_local.h" 
 
 #include "s_sound.h"
+#ifdef USE_SDL2
+#include "i_sound.h"
+#endif
 
 // Data.
 #include "dstrings.h"
@@ -497,10 +500,27 @@ void G_DoLoadLevel (void)
 } 
  
  
+#ifdef USE_SDL2
+static boolean GameplayBinding(int key)
+{
+    return key == key_right || key == key_left || key == key_up || key == key_down
+        || key == key_strafeleft || key == key_straferight || key == key_fire
+        || key == key_use || key == key_strafe || key == key_speed
+        || (key >= '1' && key < '1' + NUMWEAPONS - 1);
+}
+
+boolean G_IsMusicKey(const event_t *ev)
+{
+    return ev->type == ev_keydown && (ev->data2 & KEYFLAG_MUSIC)
+        && gamestate == GS_LEVEL && !menuactive && !chat_on && !demoplayback
+        && !GameplayBinding(ev->data1) && I_MusicEnabled();
+}
+#endif
+
 //
-// G_Responder  
+// G_Responder
 // Get info needed to make ticcmd_ts for the players.
-// 
+//
 boolean G_Responder (event_t* ev) 
 { 
     // Lab commands are not part of a demo ticcmd. Configured gameplay
@@ -559,6 +579,13 @@ boolean G_Responder (event_t* ev)
 	    return true;	// status window ate it 
 	if (AM_Responder (ev)) 
 	    return true;	// automap ate it 
+#ifdef USE_SDL2
+        if (G_IsMusicKey(ev))
+        {
+            HU_Notify(I_CycleMusicMode());
+            return true;
+        }
+#endif
     } 
 	 
     if (gamestate == GS_FINALE) 

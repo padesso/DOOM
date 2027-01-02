@@ -503,6 +503,18 @@ void HU_Erase(void)
 
 }
 
+// Show transient feedback even when pickup messages are disabled, without
+// taking ownership of the player's pending message or locking the HUD.
+void HU_Notify(char *text)
+{
+    if (!headsupactive || message_nottobefuckedwith)
+        return;
+    HUlib_addMessageToSText(&w_message, NULL, text);
+    message_on = true;
+    message_counter = HU_MSGTIMEOUT;
+    message_nottobefuckedwith = false;
+}
+
 void HU_Ticker(void)
 {
 

@@ -182,6 +182,9 @@ extern int	key_fire;
 extern int	key_use;
 extern int	key_strafe;
 extern int	key_speed;
+#ifdef USE_SDL2
+extern int key_music;
+#endif
 
 extern int	mousebfire;
 extern int	mousebstrafe;
@@ -252,6 +255,9 @@ default_t	defaults[] =
     {"key_use",&key_use, ' '},
     {"key_strafe",&key_strafe, KEY_RALT},
     {"key_speed",&key_speed, KEY_RSHIFT},
+#ifdef USE_SDL2
+    {"key_music",&key_music, 0},
+#endif
 
 // UNIX hack, to be removed. 
 #ifdef SNDSERV

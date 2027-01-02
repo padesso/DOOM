@@ -128,7 +128,6 @@ char		basedefault[1024];      // default file
 
 
 void D_CheckNetGame (void);
-void D_ProcessEvents (void);
 void G_BuildTiccmd (ticcmd_t* cmd);
 void D_DoAdvanceDemo (void);
 

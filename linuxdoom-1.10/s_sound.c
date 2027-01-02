@@ -659,12 +659,21 @@ S_ChangeMusic
 	I_Error("Bad music number %d", musicnum);
         return;
     }
-    music = &S_music[musicnum];
-
 #ifdef USE_SDL2
     if (!I_MusicEnabled())
         return;
+    // DOOM supplies a separate title arrangement for FM playback.
+    if (musicnum == mus_intro && I_MusicMode() != MAC_MIDI)
+    {
+        int intro = W_CheckNumForName("D_INTRO");
+        int fm = W_CheckNumForName("D_INTROA");
+        // Each WAD occupies a contiguous range, in load order. Respect a
+        // newer PWAD's title even if it supplied only the standard score.
+        if (fm >= 0 && (fm > intro || lumpinfo[fm].handle == lumpinfo[intro].handle))
+            musicnum = mus_introa;
+    }
 #endif
+    music = &S_music[musicnum];
     if (mus_playing == music && I_QrySongPlaying(music->handle))
         return;
 

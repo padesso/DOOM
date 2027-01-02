@@ -40,6 +40,9 @@ typedef enum
     ev_joystick
 } evtype_t;
 
+// Keyboard events carry optional shortcut flags in data2.
+enum { KEYFLAG_MUSIC = 1 };
+
 // Event structure.
 typedef struct
 {
