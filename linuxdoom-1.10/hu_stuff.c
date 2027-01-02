@@ -507,7 +507,7 @@ void HU_Erase(void)
 // taking ownership of the player's pending message or locking the HUD.
 void HU_Notify(char *text)
 {
-    if (!headsupactive)
+    if (!headsupactive || message_nottobefuckedwith)
         return;
     HUlib_addMessageToSText(&w_message, NULL, text);
     message_on = true;
