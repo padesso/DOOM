@@ -39,13 +39,39 @@ void WFC_Configure(void)
     lab->featureMax = option("-features", lab->featureMax, 0, 100);
     lab->variation = option("-variation", lab->variation, 0, 128);
     lab->contrast = option("-contrast", lab->contrast, 0, 32);
-    for (int j = 0; j < 2; j++)
+    for (int j = 0; j < lab->roomCount; j++)
     {
         room_t *r = &lab->rooms[j];
-        r->occupied = players[consoleplayer].mo->y * (j ? 1 : -1) > 320 * FRACUNIT;
+        r->occupied = WFC_Depth(r, players[consoleplayer].mo) > 0;
         r->nonce = option("-wfcseed", 0, 0, UINT32_MAX);
         r->selection = option("-theme", -1, -1, PROFILES - 1);
     }
+}
+
+// Keep the first trip visually distinct even when the player looks back
+// from another chamber. Explicit theme and retain settings still win.
+static int nextProfile(const room_t *r)
+{
+    if (r->selection >= 0)
+        return r->selection;
+    if (lab->retain)
+        return r->profile;
+    int next = (r->profile + 1) % PROFILES;
+    if (lab->roomCount == 2)
+        return next;
+    boolean used[PROFILES] = {false};
+    for (int i = 0; i < lab->roomCount; i++)
+    {
+        const room_t *other = &lab->rooms[i];
+        used[other->profile] = true;
+        if (other != r && (other->valid || other->phase == RELEASED ||
+                           other->phase == SOLVING || other->phase == VALIDATING))
+            used[other->nextProfile] = true;
+    }
+    for (int i = 0; i < PROFILES; i++)
+        if (!used[(next + i) % PROFILES])
+            return (next + i) % PROFILES;
+    return next;
 }
 
 static void release(room_t *r)
@@ -59,21 +85,20 @@ static void release(room_t *r)
         r->cells[i].original = r->cells[i].current;
     r->phase = RELEASED;
     r->targetSeed = r->seed * 1664525u + 1013904223u + r->index + r->nonce++;
-    r->nextProfile = r->selection >= 0 ? r->selection
-                     : lab->retain     ? r->profile
-                                       : (r->profile + 1) % PROFILES;
+    r->nextProfile = nextProfile(r);
 }
 
 static void occupancy(room_t *r)
 {
     mobj_t *mo = players[consoleplayer].mo;
     int id = lab->owner[mo->subsector->sector - sectors] - 1;
-    fixed_t depth = (r->index ? mo->y : -mo->y) - 320 * FRACUNIT;
+    fixed_t depth = WFC_Depth(r, mo);
     // Only an approach sector can release a room. The eight-unit deadband
     // lies within a permanent threshold, narrower than one player radius.
-    if (r->occupied && id == 2 * lab->count + r->index && depth <= -8 * FRACUNIT)
+    if (r->occupied && id == lab->mutableCount + r->index && depth <= -8 * FRACUNIT)
     {
         r->occupied = false;
+        lab->selected = r->index;
         if (r->phase == STABLE || r->phase == RESTORING)
             release(r);
     }
@@ -125,7 +150,7 @@ void WFC_Tick(void)
 {
     if (!lab)
         return;
-    for (int j = 0; j < 2; j++)
+    for (int j = 0; j < lab->roomCount; j++)
     {
         room_t *r = &lab->rooms[j];
         if (r->phase == COMMITTED)
@@ -136,7 +161,11 @@ void WFC_Tick(void)
             for (int i = 0; i < lab->count; i++)
                 r->cells[i].progress = 0;
         }
+        boolean wasInside = r->occupied;
         occupancy(r);
+        if (lab->trace && wasInside != r->occupied)
+            fprintf(stderr, "WFC %c %s tick %d seed %u\n", 'A' + j, r->occupied ? "enter" : "leave",
+                    leveltime, r->targetSeed);
         if (r->step && r->valid)
         {
             advance(r, r->step);
@@ -176,7 +205,7 @@ int WFC_Key(int key)
     switch (key)
     {
     case 'u':
-        lab->selected ^= 1;
+        lab->selected = (lab->selected + 1) % lab->roomCount;
         break;
     case 'i':
         r->selection = (r->selection + 2) % (PROFILES + 1) - 1;
@@ -240,8 +269,10 @@ int WFC_Key(int key)
         }
         break;
     case 'b':
-        if (!lab->rooms[0].position && !lab->rooms[1].position)
-            lab->euclidean = !lab->euclidean;
+        for (int j = 0; j < lab->roomCount; j++)
+            if (lab->rooms[j].position)
+                return 1;
+        lab->euclidean = !lab->euclidean;
         break;
     case 'l':
         lab->dark = !lab->dark;

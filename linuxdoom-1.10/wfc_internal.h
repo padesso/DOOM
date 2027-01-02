@@ -13,6 +13,8 @@
 enum
 {
     CAP = 256,
+    MAX_ROOMS = 4,
+    MAX_CELLS = MAX_ROOMS * (CAP + 1) + 1,
     TILE = 16,
     PAD = TILE / 2 + 16,
     GRID = 1280 / TILE,
@@ -83,6 +85,9 @@ typedef struct
     solver_t solver;
     cell_t *cells;
     int index, profile, nextProfile, selection;
+    // World axis and direction from the junction into this room.
+    boolean horizontal;
+    int sign, portal;
     unsigned seed, targetSeed;
     phase_t phase;
     boolean occupied, valid, paused, blocked;
@@ -93,11 +98,11 @@ typedef struct
 } room_t;
 typedef struct
 {
-    int count;
+    int count, roomCount, mutableCount;
     theme_t themes[PROFILES];
-    room_t rooms[2];
-    cell_t cells[2 * CAP + 3];
-    int owner[2 * CAP + 3];
+    room_t rooms[MAX_ROOMS];
+    cell_t cells[MAX_CELLS];
+    int owner[MAX_CELLS];
     double width, jitter;
     int solidMax, openMin, connectedMin, featureMax, variation, contrast, retries, budget;
     boolean trace, retain, discard;
@@ -107,6 +112,22 @@ typedef struct
     boolean euclidean, dark;
 } lab_t;
 extern lab_t *lab;
+
+// The grid and overlays always look from the portal toward the far wall.
+// Axis selection works for both map units and engine fixed-point coordinates.
+static inline double WFC_Across(const room_t *r, double x, double y)
+{
+    return r->horizontal ? y : x;
+}
+static inline double WFC_Outward(const room_t *r, double x, double y)
+{
+    return r->sign * (r->horizontal ? x : y);
+}
+static inline fixed_t WFC_Depth(const room_t *r, const mobj_t *mo)
+{
+    return (fixed_t)WFC_Outward(r, mo->x, mo->y) - r->portal * FRACUNIT;
+}
+
 static inline boolean WFC_Same(architecture_t a, architecture_t b)
 {
     return a.floor == b.floor && a.ceiling == b.ceiling && a.flat == b.flat && a.lid == b.lid &&

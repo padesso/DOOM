@@ -4,6 +4,14 @@
 // every sector that can intersect it, conservatively including near misses.
 // The resulting four-way flood certifies a continuous path, not just a chain
 // of long shared edges (which can still pinch at an acute corner).
+static void tileCenter(const room_t *r, int j, int *x, int *y)
+{
+    int across = (j % GRID) * TILE - 640 + TILE / 2;
+    int along = r->sign * (r->portal + TILE / 2 + (j / GRID) * TILE);
+    *x = r->horizontal ? along : across;
+    *y = r->horizontal ? across : along;
+}
+
 boolean WFC_Grid(room_t *r)
 {
     for (int i = 0; i < lab->count; i++)
@@ -12,8 +20,8 @@ boolean WFC_Grid(room_t *r)
         sector_t *s = c->sector;
         for (int j = 0; j < TILES; j++)
         {
-            int x = (j % GRID) * TILE - 640 + TILE / 2,
-                y = (r->index ? 1 : -1) * (320 + TILE / 2 + (j / GRID) * TILE);
+            int x, y;
+            tileCenter(r, j, &x, &y);
             if (x + PAD < c->left || x - PAD > c->right || y + PAD < c->bottom || y - PAD > c->top)
                 continue;
             boolean touches = true;
@@ -36,14 +44,14 @@ boolean WFC_Grid(room_t *r)
             if (t->count >= 16)
                 return false;
             t->ids[t->count++] = i;
-            if (abs(x) == TILE / 2 && !c->lane)
+            if (fabs(WFC_Across(r, x, y)) == TILE / 2 && !c->lane)
                 return false;
         }
     }
     for (int j = 0; j < TILES; j++)
     {
-        int x = (j % GRID) * TILE - 640 + TILE / 2,
-            y = (r->index ? 1 : -1) * (320 + TILE / 2 + (j / GRID) * TILE);
+        int x, y;
+        tileCenter(r, j, &x, &y);
         sector_t *s = R_PointInSubsector(x * FRACUNIT, y * FRACUNIT)->sector;
         int id = lab->owner[s - sectors] - 1 - r->index * lab->count;
         if (id < 0 || id >= lab->count)
